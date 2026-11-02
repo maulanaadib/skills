@@ -52,17 +52,16 @@ One skill per phase. Run only the ones a change needs.
 Uses [npx skills](https://github.com/vercel-labs/skills). Pick your agent:
 
 ```bash
+npx skills@latest add maulanaadib/skills
+
 # Claude Code (installs into .claude/skills, then restart Claude Code)
 npx skills@latest add maulanaadib/skills -a claude-code
 
 # OpenCode, Codex, and other .agents/skills readers
 npx skills@latest add maulanaadib/skills -a opencode
 
-# GitHub Copilot
-npx skills@latest add maulanaadib/skills -a github-copilot
-
 # Any other supported agent, or all of them
-npx skills@latest add maulanaadib/skills -a cursor
+npx skills@latest add maulanaadib/skills -a github-copilot
 npx skills@latest add maulanaadib/skills --all
 ```
 
