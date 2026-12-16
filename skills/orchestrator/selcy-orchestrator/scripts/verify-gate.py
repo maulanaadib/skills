@@ -11,7 +11,7 @@ Replaces prose-only gate checks with deterministic filesystem and git checks:
                 working tree & claimed commit/feat-NN tag verification (catches
                 hallucinated commits), context/ contract-drift check (catches
                 builder-forged spec/standards edits), docs/CHECK.md compliance
-                note when -ref.html exists, and artifact counts (review findings,
+                note when -ref.html exists, the Definition of Done checklist answered in the review, and artifact counts (review findings,
                 open/resolved debt rows).
 
 Exits 0 when all checks pass, 1 on any gate failure, 2 on bad CLI arguments.
@@ -186,6 +186,51 @@ def count_ledger_and_reviews(project_dir: pathlib.Path, nn: str | None) -> dict[
     return counts
 
 
+CHECKBOX_OPEN_RE = re.compile(r"^\s*[-*]\s*\[\s\]", re.MULTILINE)
+CHECKBOX_DONE_RE = re.compile(r"^\s*[-*]\s*\[(?:x|X|n/a\b[^\]]*)\]", re.MULTILINE)
+
+
+def check_definition_of_done(
+    project_dir: pathlib.Path, nn: str, errors: list[str], warnings: list[str]
+) -> None:
+    """Standing Definition of Done: standards list the items, the review must answer them all."""
+    standards = project_dir / "context" / "testing-standards.md"
+    if not standards.is_file():
+        return
+    std_sections = parse_sections(standards.read_text(encoding="utf-8", errors="replace"))
+    items = CHECKBOX_OPEN_RE.findall(std_sections.get("Definition of Done", ""))
+    if not items:
+        warnings.append(
+            "DoD gate skipped: testing-standards.md '## Definition of Done' has no '- [ ]' checklist items (legacy prose form)"
+        )
+        return
+    rev_dir = project_dir / "context" / ".reviews"
+    reviews = sorted(rev_dir.glob(f"{nn}*.md")) if rev_dir.is_dir() else []
+    if not reviews:
+        errors.append(
+            f"DoD gate: standards carry {len(items)} Definition of Done item(s) but no context/.reviews/{nn}*.md exists"
+        )
+        return
+    block = ""
+    for rev in reviews:
+        block += parse_sections(rev.read_text(encoding="utf-8", errors="replace")).get(
+            "Definition of Done", ""
+        ) + "\n"
+    if not block.strip():
+        errors.append(
+            f"DoD gate: review for feature {nn} has no '## Definition of Done' section"
+        )
+        return
+    unanswered = len(CHECKBOX_OPEN_RE.findall(block))
+    answered = len(CHECKBOX_DONE_RE.findall(block))
+    if unanswered:
+        errors.append(f"DoD gate: {unanswered} Definition of Done item(s) left '- [ ]' unanswered for feature {nn}")
+    if answered < len(items):
+        errors.append(
+            f"DoD gate: review answered {answered} of {len(items)} Definition of Done item(s) for feature {nn}"
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project_dir", help="Path to the SELCy project root")
@@ -338,6 +383,8 @@ def main() -> int:
                         errors.append(
                             f"Design compliance gate: design/{nn}-*-ref.html exists but docs/CHECK.md compliance note is missing"
                         )
+
+                check_definition_of_done(project_dir, nn, errors, warnings)
 
     counts = count_ledger_and_reviews(project_dir, nn)
     return emit(args.mode, nn, has_git, errors, warnings, counts)

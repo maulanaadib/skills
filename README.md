@@ -272,7 +272,7 @@ Green tests do not close a feature. A test suite proves the code does what the t
 
 **`verify` mode** runs the real app, not a mock or a dry run. For each `## Check When Done` item it exercises the behavior and reports pass or fail with what it actually observed. "Should work" is not a result. It also checks the surfaces the spec names that no checklist item covers: a page that must render, a state the spec lists (loading, empty, error, success).
 
-**`review` mode** spawns a reviewer on a **different model than the one that wrote the code**, because a model reviewing its own output shares its own blind spots. Findings are ranked by severity (blocks close, should fix before close, nit) and written to `context/.reviews/<feature>.md`. Findings that contradict a standards file the code correctly follows are dropped: the standards file is the contract, not the reviewer's taste.
+**`review` mode** fans out one reviewer per lens (Standards and Spec always; Security and Tests when the diff touches that surface), each on a **different model than the one that wrote the code** and in a fresh context, because a model reviewing its own output shares its own blind spots. Findings are ranked by severity (blocks close, should fix before close, nit) and written to `context/.reviews/<feature>.md`. Findings that contradict a standards file the code correctly follows are dropped: the standards file is the contract, not the reviewer's taste. The same review file also answers the project's standing **Definition of Done** (a checklist in `testing-standards.md`) item by item, and `verify-gate.py` fails a completed feature that leaves an item unanswered.
 
 **Both modes are read only.** Neither edits code, and neither marks a feature Completed. A failure points at `/selcy-debug` if it is a bug, or `/selcy-implement` if it is work the feature still owes.
 
@@ -468,7 +468,7 @@ The loop is deliberately one feature per chat, and a human opening a new chat pe
 
 1. A `context/` bundle exists in the project directory — written by `/selcy-sdd`, reverse-engineered by `/selcy-audit`, or carrying a change spec from `/selcy-sdd change`. Any of the three doors works.
 2. `context/progress-tracker.md` names a current goal that is a feature spec in `context/feature-specs/`.
-3. `opencode` is on PATH and can run in the project directory.
+3. A supported runner (`opencode`, `claude`, `codex`, or `agy`) is on PATH and can run in the project directory. Delegation goes through `scripts/runner.py`; only the Claude Code adapter has been run end to end so far.
 4. The kanban toolset is enabled on the Hermes profile.
 
 It never creates a bundle, never edits the feature list, and never runs `/selcy-sdd`, `/selcy-audit`, or `/selcy-sdd change`. If the bundle is missing, that is a human decision about what to build.
@@ -627,11 +627,11 @@ Any Agent Skills client: Claude Code, OpenCode, Codex, Cursor, GitHub Copilot, G
 
 `/selcy-design` checks for five companion quality-bar skills that live outside this repo before generating screens: `antislop`, `antislop-ui`, `antislop-layoutmobile`, `antislop-copywriting`, and `ui-ux-pro-max` (queried via `<ui-ux-pro-max-dir>/scripts/search.py --domain <style|color|chart|ux|typography|gsap> "<query>"`). When full quality-bar enforcement is expected and that companion profile is missing, `/selcy-design` stops and reports the gap up front rather than silently degrading into an unverified frame that downstream skills would mistake for a fully gated mockup.
 
-`/selcy-orchestrator` is the exception. It additionally requires a Hermes profile with the kanban toolset and `opencode` on PATH. See **[docs/orchestrator-runbook.md](docs/orchestrator-runbook.md)**.
+`/selcy-orchestrator` is the exception. It additionally requires a Hermes profile with the kanban toolset (or Hybrid mode without it) and one supported runner on PATH. See **[docs/orchestrator-runbook.md](docs/orchestrator-runbook.md)**.
 
 ## Verifying this repo
 
-Four read-only scripts in `tools/` check the skills themselves, and nothing in `skills/` ships them — they are repo tooling, not part of the bundle an agent installs.
+Four read-only scripts in `tools/` check the skills themselves (a fifth, `benchmark_collect.py`, gathers metrics for the A/B protocol in [docs/benchmark-round3.md](docs/benchmark-round3.md)), and nothing in `skills/` ships them — they are repo tooling, not part of the bundle an agent installs.
 
 ```bash
 python tools/validate_skills.py   # all 14 SKILL.md files against the official skills_ref validator

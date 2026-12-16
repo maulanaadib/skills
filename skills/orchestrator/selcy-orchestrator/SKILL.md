@@ -46,13 +46,13 @@ Every `opencode run` is titled with the project's **session prefix** (derived on
    ```bash
    python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode bootstrap
    ```
-3. **`opencode` CLI is on `PATH`** and executable in `<project-dir>`.
+3. **A supported agent runner is on `PATH`** and executable in `<project-dir>`: `opencode`, `claude` (Claude Code), `codex` (Codex CLI), or `agy` (Antigravity CLI). Record the choice as `runner:` in `## Models`. Every delegation goes through `scripts/runner.py <runner> spawn|resume` ([references/runners.md](references/runners.md)); the `opencode run` lines in this file are what the `opencode` adapter expands to.
 4. **Kanban toolset enabled** on the active Hermes profile (`hermes tools enable kanban`) for autopilot mode — whichever profile runs this skill *is* the worker. Without kanban tools, run **Hybrid mode** ([references/scheduling-and-waves.md](references/scheduling-and-waves.md)).
 5. **Live delegation probe passes once before the first build** (never substitute `--help`):
    ```bash
-   cd "<project-dir>" && opencode run --title "<prefix>-probe-ready" --auto "echo ready"
+   python3 <skill-dir>/scripts/runner.py <runner> spawn --project-dir "<project-dir>" --title "<prefix>-probe-ready" --prompt "echo ready"
    ```
-   Stop on non-zero exit or if stdout prints usage / `Unrecognized flag` / error text.
+   Stop on non-zero exit or if stdout prints usage / `Unrecognized flag` / error text. Then confirm once that the runner resolves a skill invocation (`--skill selcy-sync`, read-only) instead of treating it as plain text. (opencode equivalent: `cd "<project-dir>" && opencode run --title "<prefix>-probe-ready" --auto "echo ready"`.)
 6. **Git repository exists, or degraded no-git mode is explicitly acknowledged:** if `<project-dir>` is not a git repo, ask the engineer whether to run `git init` now or proceed degraded (`--no-git` on `verify-gate.py`, whole-file review, mtime test window, disk-only artifact checks, labeled `"running degraded, no git"` in every report).
 
 ## The Fourteen Skills — Routing Contract
@@ -101,6 +101,8 @@ The gateway dispatcher spawns Phase B with `HERMES_KANBAN_TASK` and `HERMES_KANB
 ### B1. Delegate One Feature to `opencode run`
 
 Detect the build harness skill prefix (`@` vs `/`) once per project (from engineer input or `opencode.jsonc` / target harness docs — never assume the prefix used to invoke `selcy-orchestrator` in Hermes matches `opencode run`). Record it in the card and `context/progress-tracker.md`; if unknown, ask and block.
+
+**Runner:** the commands below are the `opencode` adapter's expansion. For any runner, call `scripts/runner.py <runner> spawn --project-dir <dir> --skill selcy-implement --args <NN> --title <prefix>-<NN>-<slug> --model <build-model>` (or `resume --session <id>`). It renders the skill prefix (`@`, `/`, `$`) itself, refuses to paraphrase the spec, and returns one JSON object; record its `session_id` on the card immediately. Where `session_id_source` is null (`agy`, `codex` without a thread event), treat the session as unrecoverable and rebuild from the card comments and `git` state instead of guessing an id.
 
 - **B1a — First delegation (create session):**
   ```bash
@@ -195,7 +197,7 @@ Features form a DAG scheduled in waves with git worktree fan-out (`../wt-<NN>`) 
 
 Before calling `kanban_complete` on feature `<NN>`:
 
-- [ ] `verify-gate.py "<project-dir>" --mode post-build --feature <NN>` exits `0` (tracker `Completed`, clean git working tree, tag/commit verified, zero forged `context/` diffs, `docs/CHECK.md` present if designed).
+- [ ] `verify-gate.py "<project-dir>" --mode post-build --feature <NN>` exits `0` (tracker `Completed`, clean git working tree, tag/commit verified, zero forged `context/` diffs, `docs/CHECK.md` present if designed, every `## Definition of Done` item answered in the feature's review file).
 - [ ] Single build session ID, distinct-model review session ID, and distinct-model test session ID are all recorded on the card.
 - [ ] `context/.reviews/<NN>*.md` shows zero `blocks close` items and `@selcy-test` exited green.
 - [ ] Completion reply sent on the active chat gateway with preview URL, dev credentials, touched routes, *"what you should see"* check, and proof depth.

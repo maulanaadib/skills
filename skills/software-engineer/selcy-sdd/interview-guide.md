@@ -155,7 +155,7 @@ What must be tested, where, and from which slice onward.
 - **Runners.** Unit, integration, e2e. Which tools.
 - **Test pyramid.** What each level covers, and from which feature onward it is required.
 - **What is tested first.** Money, auth, permissions, and any invariant in `architecture-context.md`. These ship with tests in the same feature, never deferred.
-- **Definition of done.** A feature is not done because it works. It is done because it is verified against its spec.
+- **Definition of done.** A feature is not done because it works. It is done because it is verified against its spec. The `testing-standards.md` template already carries a standing checklist; ask only which items to delete and which project-specific ones to add (a11y bar, performance budget, compliance evidence).
 
 ## Stage 4: UI direction (1 to 2 rounds)
 
