@@ -61,6 +61,8 @@ def build_argv(a: argparse.Namespace, prompt: str) -> list[str]:
         raise SystemExit("runner: resume needs --session")
     if a.adapter == "opencode":
         argv = ["opencode", "run", "--format", "json"]
+        if getattr(a, "agent", None):
+            argv += ["--agent", a.agent]
         if resume:
             argv += ["--session", a.session]
         elif a.title:
@@ -285,6 +287,7 @@ def main() -> int:
     p.add_argument("--prompt", help="raw prompt for probes only; real work uses --skill/--args")
     p.add_argument("--title")
     p.add_argument("--model")
+    p.add_argument("--agent", help="Optional agent profile (e.g. 'build' on opencode to bypass plugin model overrides)")
     p.add_argument("--session")
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--dry-run", action="store_true")

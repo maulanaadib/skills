@@ -175,6 +175,10 @@ class TestRunnerAdapter(unittest.TestCase):
             rs = self.runner.build_argv(self._ns(adapter, "resume", session="sid-123"), prompt)
             self.assertIn("sid-123", rs)
 
+        oc_agent = self.runner.build_argv(self._ns("opencode", "spawn", agent="build"), "@selcy-implement 04")
+        self.assertIn("--agent", oc_agent)
+        self.assertIn("build", oc_agent)
+
         with self.assertRaises(SystemExit):
             self.runner.build_argv(self._ns("claude", "resume", session=None), "/selcy-debug")
 
