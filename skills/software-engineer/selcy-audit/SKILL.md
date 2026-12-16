@@ -1,7 +1,7 @@
 ---
 name: selcy-audit
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Agent, AskUserQuestion
-description: "Run /selcy-audit on an existing codebase with no context/ bundle. Reads the real code and reverse-engineers the context/ bundle from it, so /selcy-implement, /selcy-check, /selcy-test and /selcy-sync work on a project you did not start from scratch. Observes, never invents."
+description: "Reverse-engineers a context/ SDD bundle from an existing brownfield codebase by reading manifests, schemas, configs, routes, and tests — quoting real evidence and marking unknown fields 'not evident from the repo' without inventing facts. Use when onboarding an existing codebase with no context/ bundle (/selcy-audit), verifying an existing bundle against the code (/selcy-audit verify), or re-auditing one context file."
 ---
 
 ## What this skill does

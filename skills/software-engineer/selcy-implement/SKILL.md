@@ -1,7 +1,7 @@
 ---
 name: selcy-implement
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Agent, AskUserQuestion
-description: "Run /selcy-implement to build one feature spec into working code. Reads the context/ bundle (AGENTS.md plus the context files it names) and the one feature spec, gates on input coverage so nothing load bearing is invented mid build, builds, runs the spec's Check When Done, updates progress-tracker.md, and commits. The builder half of /selcy-sdd."
+description: "Builds one feature spec from context/feature-specs/ into working, verified, committed code after gating mechanically on input coverage so no load-bearing rule is invented mid-build. Use when implementing a single numbered feature or change spec with /selcy-implement, or reworking a completed feature in its own dedicated chat."
 ---
 
 ## What this skill does
@@ -131,8 +131,8 @@ Also owed, without enumerating:
 **Too big for one run.** A spec with more than ~12 `## Check When Done` items, or one whose tests span 3+ distinct domains (unit + community E2E + product E2E + integrations), will not fit in one build session — the builder will thrash, and the run fails late and expensively. If the spec crosses either threshold, **stop before writing code** and say so: name the threshold crossed, and route back to `/selcy-sdd specs <feature>` to split it into 2–3 specs each under the limit. This is not a refusal to build; it is the gate catching a planning problem at the cheapest moment. A spec already under the thresholds builds normally.
 
 **Design reference wins.** If the feature spec names a `## Design Reference`
-(`design/<name>.pen` or PNG at the project root, or `design/NN-*.md` +
-`design/<project>-ref.html` from `/selcy-design`), build the UI to that frame:
+(`design/NN-*.md` + `design/NN-<slug>-ref.html` + PNG from `/selcy-design`, or a
+reference PNG at the project root), build the UI to that frame:
 layout, hierarchy, and states follow the prototype, not a fresh reading of the
 tokens. If the prototype contradicts `ui-context.md`, the prototype wins and
 you say so in the handoff (the engineer updates `ui-context.md` from the
@@ -141,23 +141,15 @@ the prototype cannot answer (tokens it never shows, states it never draws)
 falls back to `ui-context.md` normally. Never redesign a referenced screen
 from taste.
 
-**`-ref.html` is a contract, not code to copy.** The exported HTML carries
-the DOM structure and the exact tokens (colors, fonts, spacing, radii) the
-mockup used. It also carries things that are artifacts of the export tool
-and must **never** reach production code — but **which artifacts depends on
-the design backend**, so check rather than assuming — the only backend now
-is Open Design, but the export still needs checking, not assuming:
+**`-ref.html` is a contract, not code to copy.** The exported HTML from Open
+Design carries the DOM structure and the exact tokens (colors, fonts, spacing,
+radii) the mockup used — typically plain self-contained CSS with `@media`
+breakpoints and CSS custom properties (`--primary`, etc.). Inspect what the
+export actually contains rather than assuming Tailwind CDN or fixed-width
+wrappers, and check `design backend:` in `ui-context.md` for host context.
 
-- **Open Design (Backend B/C)** export plain self-contained CSS, often
-  already responsive (`@media`) and token-based (`--primary` etc.). The
-  Tailwind CDN, arbitrary-value classes, and fixed 1360px **are typically
-  absent** — do not "discard" what is not there, and do not treat the
-  cleaner export as a mistake. The `design backend:` line in
-  `ui-context.md` tells you which one you are reading.
-
-What the export shares regardless of the design backend that wrote it, and
-what you must always replace,
-because no design tool can know it:
+What every mockup export lacks, and what you must always replace because no
+design tool can know it:
 
 - **Dummy links** (`href="#"`) → the project's real routing.
 - **Hardcoded sample data** (`#ORD-7841`, names, numbers) → the API,

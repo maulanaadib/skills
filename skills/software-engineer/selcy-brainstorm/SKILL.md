@@ -1,7 +1,7 @@
 ---
 name: selcy-brainstorm
 allowed-tools: Bash, Read, Grep, Glob, Write, AskUserQuestion
-description: "Run when the idea is still a feeling — you cannot yet state problem, user, scope in one sentence each. Interviews you until it is a clear PRD, then hands off to /selcy-sdd."
+description: "Turns a vague product idea into a scoped docs/prd.md (problem, audience, MVP boundary, explicit non-goals) through structured interrogation before touching context/. Use before /selcy-sdd when the idea is still abstract and you cannot yet state the problem, target user, and MVP scope in one sentence each."
 license: MIT
 metadata:
   hermes:

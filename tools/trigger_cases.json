@@ -1,0 +1,172 @@
+{
+  "cases": [
+    {
+      "skill_name": "selcy-brainstorm",
+      "positive": [
+        { "prompt": "I have a rough product idea for freelancer invoicing, help me shape an MVP PRD in docs/prd.md before we touch context/", "top_k": 1 },
+        { "prompt": "My concept is still abstract and I cannot state the target audience, problem, and MVP non-goals in one sentence yet", "top_k": 1 },
+        { "prompt": "Interrogate this vague startup concept and turn it into a scoped PRD document first", "top_k": 2 }
+      ],
+      "negative": [
+        { "prompt": "Reverse-engineer a context/ bundle from this existing legacy codebase", "owner": "selcy-audit" },
+        { "prompt": "Deploy our app to Dokploy and write docs/DEPLOY.md", "owner": "selcy-deploy" }
+      ]
+    },
+    {
+      "skill_name": "selcy-sdd",
+      "positive": [
+        { "prompt": "Start a greenfield project: interview me across architecture, security, data model, and error handling to generate the full context/ SDD bundle and numbered feature specs", "top_k": 1 },
+        { "prompt": "We need a deliberate multi-surface change with blast radius analysis and one change spec", "top_k": 1 },
+        { "prompt": "Resume our interrupted bootstrap interview and regenerate context/ feature specs", "top_k": 1 }
+      ],
+      "negative": [
+        { "prompt": "A worker card on our kanban board is stuck in triage and hit its turn budget", "owner": "selcy-orchestrator-ops" },
+        { "prompt": "Record this pre-existing bug in context/debt.md without fixing code in this chat", "owner": "selcy-debt" }
+      ]
+    },
+    {
+      "skill_name": "selcy-audit",
+      "positive": [
+        { "prompt": "Onboard this existing brownfield codebase that has no context/ bundle by reading manifests, schemas, routes, and tests", "top_k": 1 },
+        { "prompt": "Reverse-engineer context/ files from the real repository code and mark unknown fields not evident from the repo", "top_k": 1 },
+        { "prompt": "Verify our existing bundle against the brownfield codebase without inventing facts", "top_k": 2 }
+      ],
+      "negative": [
+        { "prompt": "Generate UI mockups via Open Design MCP for a feature spec with Design Reference", "owner": "selcy-design" },
+        { "prompt": "Run deployment preflight checks for Cloudflare Pages and Supabase Edge Functions", "owner": "selcy-deploy" }
+      ]
+    },
+    {
+      "skill_name": "selcy-design",
+      "positive": [
+        { "prompt": "Generate UI screen mockups through Open Design MCP from the spec's Design Reference and ui-context.md tokens before building", "top_k": 1 },
+        { "prompt": "Create per-feature mockups with anti-slop gates, link -ref.html, and capture PNG screenshots in design/", "top_k": 1 },
+        { "prompt": "Run batch whole-surface UI mockup generation upfront for a stable data model", "top_k": 2 }
+      ],
+      "negative": [
+        { "prompt": "Reconcile progress-tracker.md against the repo and check Context Bundle State manifest drift", "owner": "selcy-sync" },
+        { "prompt": "Write a post-incident production postmortem in SLO units in context/debt.md", "owner": "selcy-debt" }
+      ]
+    },
+    {
+      "skill_name": "selcy-implement",
+      "positive": [
+        { "prompt": "Implement feature spec 04 from context/feature-specs/ into working committed code after checking the mechanical input-coverage gate", "top_k": 1 },
+        { "prompt": "Build this single numbered feature spec in its own dedicated chat without inventing load-bearing rules mid-build", "top_k": 1 },
+        { "prompt": "Rework completed feature 02 from its feature spec and commit", "top_k": 2 }
+      ],
+      "negative": [
+        { "prompt": "Diagnose Traefik 502 and registry-auth failures on Coolify before production handoff", "owner": "selcy-deploy" },
+        { "prompt": "Audit token spend by stage across our stalled kanban board", "owner": "selcy-orchestrator-ops" }
+      ]
+    },
+    {
+      "skill_name": "selcy-check",
+      "positive": [
+        { "prompt": "Verify the built feature by running the real app to prove every Check When Done item with terminal and browser evidence before closing", "top_k": 1 },
+        { "prompt": "Run a read-only diff review on a different model ranked by severity against context/ standards", "top_k": 1 },
+        { "prompt": "Validate our built UI renders against the Open Design reference frames before marking the feature complete", "top_k": 1 }
+      ],
+      "negative": [
+        { "prompt": "Turn my abstract product idea into a scoped docs/prd.md before touching context/", "owner": "selcy-brainstorm" },
+        { "prompt": "Bootstrap an unattended kanban DAG of feature cards and delegate to opencode run", "owner": "selcy-orchestrator" }
+      ]
+    },
+    {
+      "skill_name": "selcy-test",
+      "positive": [
+        { "prompt": "Write a targeted test suite from context/testing-standards.md scoped to the feature's committed range and feat-03 tag", "top_k": 1 },
+        { "prompt": "Classify the files changed since In Progress and add unit and integration regression coverage in an independent test session", "top_k": 1 },
+        { "prompt": "Add regression test suite coverage after /selcy-implement finished building the feature", "top_k": 2 }
+      ],
+      "negative": [
+        { "prompt": "Walk the frontier of an open architecture decision in batched panels and write to decisions/", "owner": "selcy-grill" },
+        { "prompt": "Generate UI mockups via Open Design MCP and capture PNG screenshots", "owner": "selcy-design" }
+      ]
+    },
+    {
+      "skill_name": "selcy-debug",
+      "positive": [
+        { "prompt": "Tests are failing at runtime: reproduce the bug on demand, localize the smallest failing surface, and test one hypothesis at a time", "top_k": 1 },
+        { "prompt": "Investigate why this endpoint breaks our written spec and apply the minimal root-cause fix without extra refactors", "top_k": 1 },
+        { "prompt": "Fix a contract-defined bug systematically and hand off a regression test", "top_k": 1 }
+      ],
+      "negative": [
+        { "prompt": "Interview me to generate a greenfield context/ SDD bundle at project start", "owner": "selcy-sdd" },
+        { "prompt": "Check custom domain CORS origins and write docs/DEPLOY.md for client handoff", "owner": "selcy-deploy" }
+      ]
+    },
+    {
+      "skill_name": "selcy-grill",
+      "positive": [
+        { "prompt": "Walk the frontier of an open technical decision in batched panels with 2-4 options and one recommended after reading codebase facts", "top_k": 1 },
+        { "prompt": "Our builder blocked on an owed decision — interrogate me to ratify it and write it to the owning standards file", "top_k": 1 },
+        { "prompt": "Settle an open design choice before revising a context/ standard or writing to decisions/", "top_k": 1 }
+      ],
+      "negative": [
+        { "prompt": "Run headless Open Design MCP mockups and link -ref.html", "owner": "selcy-design" },
+        { "prompt": "Unstick a kanban worker where the builder claimed a hallucinated commit missing from git", "owner": "selcy-orchestrator-ops" }
+      ]
+    },
+    {
+      "skill_name": "selcy-debt",
+      "positive": [
+        { "prompt": "I found a pre-existing bug outside the active feature's scope; record it with its owning feature in context/debt.md without fixing code here", "top_k": 1 },
+        { "prompt": "Log a hard-won operational module gotcha and triage open ledger entries in context/debt.md", "top_k": 1 },
+        { "prompt": "Write a blameless post-incident production postmortem in SLO units", "top_k": 1 }
+      ],
+      "negative": [
+        { "prompt": "Scope a targeted test suite from the feat-04 git tag and testing-standards.md", "owner": "selcy-test" },
+        { "prompt": "Reverse-engineer a context/ bundle from an existing brownfield repository", "owner": "selcy-audit" }
+      ]
+    },
+    {
+      "skill_name": "selcy-sync",
+      "positive": [
+        { "prompt": "I edited context/error-handling.md by hand — reconcile progress-tracker.md, verify the Context Bundle State manifest against disk, and detect stale specs", "top_k": 1 },
+        { "prompt": "Check standards-to-spec and tracker-to-spec contract drift after a wave landed without rewriting specs", "top_k": 1 },
+        { "prompt": "After /selcy-grill updated a standards file, detect which feature specs drifted", "top_k": 2 }
+      ],
+      "negative": [
+        { "prompt": "Reproduce this runtime crash one hypothesis at a time and apply the minimal root-cause fix", "owner": "selcy-debug" },
+        { "prompt": "Turn a vague idea into docs/prd.md with audience and MVP non-goals", "owner": "selcy-brainstorm" }
+      ]
+    },
+    {
+      "skill_name": "selcy-deploy",
+      "positive": [
+        { "prompt": "Run deployment preflight checks, rollback readiness audits, and generate docs/DEPLOY.md for client handoff", "top_k": 1 },
+        { "prompt": "Diagnose Dokploy Traefik 404/502, Coolify PaaS registry-auth, and build-env vs CI secret issues before shipping to production", "top_k": 1 },
+        { "prompt": "We are changing custom domains and CORS origins across Cloudflare Pages, Workers, Tunnels, and Supabase Edge Functions", "top_k": 1 }
+      ],
+      "negative": [
+        { "prompt": "Implement single numbered feature spec 03 after checking the input-coverage gate", "owner": "selcy-implement" },
+        { "prompt": "Verify the Context Bundle State manifest in progress-tracker.md against disk", "owner": "selcy-sync" }
+      ]
+    },
+    {
+      "skill_name": "selcy-orchestrator",
+      "positive": [
+        { "prompt": "Bootstrap a DAG of kanban cards from context/progress-tracker.md and run the per-feature build loop unattended via opencode run", "top_k": 1 },
+        { "prompt": "We approved our context/ bundle and want autonomous execution delegating @selcy-implement, independent review, and independent test sessions", "top_k": 1 },
+        { "prompt": "Automate the multi-feature build loop, resuming interrupted sessions and running up to two @selcy-debug rounds on bugs", "top_k": 1 }
+      ],
+      "negative": [
+        { "prompt": "A builder claims a commit that is missing from git (hallucinated commit) and edited context/ contracts on a stalled board", "owner": "selcy-orchestrator-ops" },
+        { "prompt": "Write a blameless SLO-unit postmortem in context/debt.md after an outage", "owner": "selcy-debt" }
+      ]
+    },
+    {
+      "skill_name": "selcy-orchestrator-ops",
+      "positive": [
+        { "prompt": "Our kanban feature card is stuck in triage or failed to promote child cards, and a worker hit its turn budget", "top_k": 1 },
+        { "prompt": "The builder claims a commit that is missing from git (hallucinated commit) and edited context/ contracts on a running board", "top_k": 1 },
+        { "prompt": "Primary build model hit quota on our stalled selcy-orchestrator board and we need to audit token spend by stage or feature", "top_k": 1 }
+      ],
+      "negative": [
+        { "prompt": "Turn a rough startup idea into docs/prd.md before running SDD", "owner": "selcy-brainstorm" },
+        { "prompt": "Generate UI mockups via Open Design MCP from Design Reference", "owner": "selcy-design" }
+      ]
+    }
+  ]
+}

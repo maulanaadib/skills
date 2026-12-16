@@ -1,7 +1,7 @@
 ---
 name: selcy-deploy
 allowed-tools: Bash, Read, Grep, Glob, Write, Agent
-description: "Run /selcy-deploy when deploying or handing off a project: Cloudflare Pages/Workers, Supabase Edge Functions, env build vs CI secrets, GPS/HTTPS and browser-context requirements. Captures the operational knowledge that cost real hours to learn, so the next deploy does not rediscover it. Deploy playbook + preflight checks."
+description: "Runs deployment preflight checks, rollback readiness audits, and operational runbook generation (docs/DEPLOY.md) using paid-for production rules across Dokploy, Coolify, Cloudflare Pages/Workers/Tunnels, and Supabase Edge Functions. Use when deploying to staging or production, handing off a project to a client, changing custom domains or CORS origins, or diagnosing PaaS registry-auth, Traefik 404/502, or build-env failures."
 ---
 
 ## What this skill does

@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const UNLINK = process.argv.includes('--unlink') || process.argv.includes('-u');
+const FORCE = process.argv.includes('--force') || process.argv.includes('-f');
 
 const DESTS = [
   { dir: join(homedir(), '.agents', 'skills'), label: 'opencode / codex / cursor (.agents)' },
@@ -112,16 +113,20 @@ for (const d of DESTS) {
     if (existsSync(target)) {
       const linked = readLinkTarget(target);
       if (!linked) {
-        // A real directory already holds this name. Refuse rather than destroy it.
-        console.log(`skipped  ${name} at ${d.dir}: a real directory already exists there (not a link).`);
-        continue;
-      }
-      if (linked === resolve(src)) {
+        if (!FORCE) {
+          // A real directory already holds this name. Refuse rather than destroy it unless --force was passed.
+          console.log(`skipped  ${name} at ${d.dir}: a real directory already exists there (pass --force to replace with a junction).`);
+          continue;
+        }
+        rmSync(target, { force: true, recursive: true });
+        console.log(`replaced ${name} at ${d.dir} (real directory -> junction)`);
+      } else if (linked === resolve(src)) {
         console.log(`ok       ${name} (already linked)`);
         continue;
+      } else {
+        rmSync(target, { force: true, recursive: true });
+        console.log(`relink   ${name} (was -> ${linked})`);
       }
-      rmSync(target, { force: true, recursive: true });
-      console.log(`relink   ${name} (was -> ${linked})`);
     }
 
     // 'junction' is ignored on posix and creates a no-elevation directory

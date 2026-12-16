@@ -32,6 +32,7 @@
 [CmdletBinding()]
 param(
   [switch]$Unlink,
+  [switch]$Force,
   [string[]]$Agents = @()
 )
 
@@ -132,18 +133,23 @@ foreach ($agent in $Agents) {
     if (Test-Path $target) {
       $entry = Get-Item $target -Force
       if (-not $entry.LinkType) {
-        # A real directory already holds this name. Refuse rather than destroy it.
-        Write-Warning "skipped $name at $dest : a real directory already exists there (not a symlink). Remove it yourself if you want the link instead."
-        continue
+        if (-not $Force) {
+          # A real directory already holds this name. Refuse rather than destroy it unless -Force was passed.
+          Write-Warning "skipped $name at $dest : a real directory already exists there (pass -Force to replace with a symlink)."
+          continue
+        }
+        Remove-Item $target -Recurse -Force
+        Write-Host "replace $name at $dest (real directory -> symlink)"
+      } else {
+        $existing = Resolve-LinkTarget -Path $target
+        if ($existing -eq (Resolve-Path $dir).Path) {
+          Write-Host "ok      $name (already linked)"
+          continue
+        }
+        # A symlink to somewhere else. Replace it, but say what we replaced.
+        Remove-Item $target -Force
+        Write-Host "relink  $name (was -> $existing)"
       }
-      $existing = Resolve-LinkTarget -Path $target
-      if ($existing -eq (Resolve-Path $dir).Path) {
-        Write-Host "ok      $name (already linked)"
-        continue
-      }
-      # A symlink to somewhere else. Replace it, but say what we replaced.
-      Remove-Item $target -Force
-      Write-Host "relink  $name (was -> $existing)"
     }
 
     New-Item -ItemType SymbolicLink -Path $target -Target $dir | Out-Null

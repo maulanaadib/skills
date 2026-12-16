@@ -1,7 +1,7 @@
 ---
 name: selcy-debt
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Agent, AskUserQuestion
-description: "Run /selcy-debt when you find a bug that is not yours, or a gotcha the next chat needs. Records pre-existing bugs with the feature that owns them, and per-module gotchas, in context/debt.md so the current chat stays clean and the finding has a home. Read only on the debt file. Never fixes anything."
+description: "Records pre-existing bugs with their owning feature, per-module operational gotchas, and blameless SLO-unit production postmortems in context/debt.md without fixing code inside the current feature's chat. Use when you uncover a bug outside the active feature's scope, learn a hard-won module gotcha, triage or resolve ledger entries, or write a post-incident postmortem."
 ---
 
 ## What this skill does
@@ -37,7 +37,7 @@ A finding with no owner is noise. `progress-tracker.md` Session Notes is a list 
 - **`<module>`** → read only, filtered. `selcy-debt auth` prints only the findings whose owner or module is `auth`. Run this before you touch that module.
 - **`shortcuts`** → read only. Grep the repo for `shortcut:` comments and list them as a ledger — one row per marker, with the ceiling and upgrade trigger pulled straight from the comment. A shortcut is a deferral the builder took on purpose, named with its ceiling and its trigger; this command is what keeps a deferral from quietly becoming permanent. Flag any marker that names no upgrade trigger (`no-trigger`) — those are the ones that silently rot. Nothing found: `No shortcut debt. Clean ledger.`
 - **`resolve <id>`** → mark one finding resolved. Takes a one line how, and the command or commit that fixed it. Does not delete the row; resolved rows are the audit trail that the debt was real and is gone.
-- **`triage`** → review every `unowned` finding and assign it an owner, one panel. Use it when the unowned list grows past a handful.
+- **`triage`** → two passes in one panel: (1) re-probe the `evidence` on every `status: open` row to catch stale bugs that were already fixed without closing the ledger row (propose `/selcy-debt resolve <id>` with observed proof rather than leaving phantom open bugs for `/selcy-check review`), and (2) assign an owning feature (`NN-name` or `foundation`) to every `unowned` finding. Use it when `unowned` rows accumulate or before a release sweep.
 
 ## Step 0: Find the file
 
@@ -108,7 +108,7 @@ Rules that apply to every row:
 - **One finding per row.** Two bugs found in the same investigation are two rows. A row with two owners is a row nobody owns.
 - **Never write a fix into the row.** The row records the finding. The fix is `/selcy-implement` or `/selcy-debug` in a separate chat, scoped to the owning feature.
 
-## Postmortem (setelah insiden produksi)
+## Postmortem (after a production incident)
 
 Run this section when an incident is over: an SLO was breached, or a new
 feature caused production downtime. **Not** for a local build that fails —

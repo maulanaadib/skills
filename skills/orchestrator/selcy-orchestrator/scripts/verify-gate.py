@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Mechanical verification gates for the SELCy loop (bootstrap, pre-build, post-build).
+
+Replaces prose-only gate checks with deterministic filesystem and git checks:
+  - bootstrap:  progress-tracker.md structure, Context Bundle State manifest vs disk,
+                git repository check (or explicit --no-git degraded mode).
+  - pre-build:  bootstrap checks + feature spec existence (2-digit NN join key),
+                no _stale:_ marker blocking feature NN, recorded build model in
+                ## Models, and Design Reference pre-spawn artifacts when required.
+  - post-build: bootstrap checks + feature NN recorded in Completed, clean git
+                working tree & claimed commit/feat-NN tag verification (catches
+                hallucinated commits), context/ contract-drift check (catches
+                builder-forged spec/standards edits), docs/CHECK.md compliance
+                note when -ref.html exists, and artifact counts (review findings,
+                open/resolved debt rows).
+
+Exits 0 when all checks pass, 1 on any gate failure, 2 on bad CLI arguments.
+Machine-readable JSON is printed to stdout; diagnostics go to stderr.
+
+Usage:
+    python3 scripts/verify-gate.py <project-dir> --mode bootstrap
+    python3 scripts/verify-gate.py <project-dir> --mode pre-build --feature 04
+    python3 scripts/verify-gate.py <project-dir> --mode post-build --feature 04 [--claimed-commit <sha>]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+REQUIRED_TRACKER_SECTIONS = [
+    "Current Phase",
+    "Current Goal",
+    "Completed",
+    "In Progress",
+    "Next Up",
+    "Open Questions",
+    "Architecture Decisions",
+    "Session Notes",
+    "Context Bundle State",
+]
+
+# Format: _`context/error-handling.md` — exists — `/selcy-sdd`_
+MANIFEST_ROW_RE = re.compile(
+    r"`([^`]+)`\s*(?:—|--|-)\s*(exists|will appear when used|ada|akan muncul saat dipakai)\s*(?:—|--|-)\s*(.+?)(?:_|\s*$)",
+    re.IGNORECASE,
+)
+
+TIMESTAMP_RE = re.compile(r"\b20\d{2}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})?\b")
+
+
+def run_git(project_dir: pathlib.Path, *args: str) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(project_dir), *args],
+            capture_output=True,
+            text=True,
+        )
+        return proc.returncode, proc.stdout.strip()
+    except FileNotFoundError:
+        return 127, ""
+
+
+def parse_sections(markdown_text: str) -> dict[str, str]:
+    sections: dict[str, str] = {}
+    order: list[str] = []
+    current: str | None = None
+    buf: list[str] = []
+    for line in markdown_text.splitlines():
+        m = re.match(r"^##\s+(.+?)\s*$", line)
+        if m:
+            if current is not None:
+                sections[current] = "\n".join(buf).strip()
+            current = m.group(1)
+            order.append(current)
+            buf = []
+        elif current is not None:
+            buf.append(line)
+    if current is not None:
+        sections[current] = "\n".join(buf).strip()
+    sections["__order__"] = "\n".join(order)
+    return sections
+
+
+def check_tracker_and_manifest(
+    project_dir: pathlib.Path, errors: list[str], warnings: list[str]
+) -> dict[str, str]:
+    tracker_path = project_dir / "context" / "progress-tracker.md"
+    if not tracker_path.is_file():
+        errors.append("Missing context/progress-tracker.md")
+        return {}
+
+    text = tracker_path.read_text(encoding="utf-8", errors="replace")
+    sections = parse_sections(text)
+    present_order = [s for s in sections.get("__order__", "").splitlines() if s]
+
+    # Verify required sections exist and appear in canonical relative order.
+    last_idx = -1
+    for req in REQUIRED_TRACKER_SECTIONS:
+        if req not in present_order:
+            errors.append(f"progress-tracker.md missing required section: '## {req}'")
+            continue
+        idx = present_order.index(req)
+        if idx < last_idx:
+            errors.append(
+                f"progress-tracker.md section '## {req}' appears out of canonical order"
+            )
+        last_idx = idx
+
+    manifest_body = sections.get("Context Bundle State", "")
+    parsed_rows = 0
+    for line in manifest_body.splitlines():
+        m = MANIFEST_ROW_RE.search(line)
+        if not m:
+            continue
+        parsed_rows += 1
+        rel_path, raw_status, writer = m.group(1).strip(), m.group(2).lower(), m.group(3)
+        target = project_dir / rel_path
+        is_informational = "archived" in writer.lower() or "arsip" in writer.lower()
+
+        if raw_status in ("exists", "ada"):
+            if not target.exists():
+                if is_informational:
+                    warnings.append(
+                        f"Informational manifest entry '{rel_path}' marked exists but is absent on disk"
+                    )
+                else:
+                    errors.append(
+                        f"Manifest mismatch: '{rel_path}' claims exists, but is missing on disk"
+                    )
+            elif target.is_file() and target.stat().st_size == 0:
+                errors.append(
+                    f"Manifest mismatch: '{rel_path}' claims exists, but file is empty"
+                )
+        elif raw_status in ("will appear when used", "akan muncul saat dipakai"):
+            if target.exists():
+                warnings.append(
+                    f"Manifest drift: '{rel_path}' still says 'will appear when used' but now exists on disk"
+                )
+
+    if "Context Bundle State" in present_order and parsed_rows == 0:
+        warnings.append(
+            "progress-tracker.md has '## Context Bundle State' but zero parseable manifest entries"
+        )
+
+    return sections
+
+
+def find_feature_spec(project_dir: pathlib.Path, nn: str) -> pathlib.Path | None:
+    specs_dir = project_dir / "context" / "feature-specs"
+    if not specs_dir.is_dir():
+        return None
+    matches = sorted(specs_dir.glob(f"{nn}-*.md"))
+    return matches[0] if matches else None
+
+
+def spec_requires_design(spec_path: pathlib.Path) -> bool:
+    sections = parse_sections(spec_path.read_text(encoding="utf-8", errors="replace"))
+    if "Design Reference" not in sections:
+        return False
+    body = sections["Design Reference"].strip()
+    return bool(body) and body.lower() not in ("none", "none.")
+
+
+def count_ledger_and_reviews(project_dir: pathlib.Path, nn: str | None) -> dict[str, int]:
+    counts = {"open_debt": 0, "resolved_debt": 0, "shortcuts": 0, "review_findings": 0}
+    debt_path = project_dir / "context" / "debt.md"
+    if debt_path.is_file():
+        debt_txt = debt_path.read_text(encoding="utf-8", errors="replace")
+        counts["open_debt"] = len(re.findall(r"status:\s*open\b", debt_txt, re.I))
+        counts["resolved_debt"] = len(re.findall(r"status:\s*(?:resolved|closed)\b", debt_txt, re.I))
+        counts["shortcuts"] = len(re.findall(r"\bshortcut:", debt_txt, re.I))
+
+    if nn:
+        rev_dir = project_dir / "context" / ".reviews"
+        if rev_dir.is_dir():
+            for rev_file in sorted(rev_dir.glob(f"{nn}*.md")):
+                rev_txt = rev_file.read_text(encoding="utf-8", errors="replace")
+                counts["review_findings"] += len(
+                    re.findall(r"\b(?:blocks close|should fix|nit)\b", rev_txt, re.I)
+                )
+    return counts
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project_dir", help="Path to the SELCy project root")
+    parser.add_argument(
+        "--mode",
+        choices=("bootstrap", "pre-build", "post-build"),
+        required=True,
+    )
+    parser.add_argument("--feature", help="Two-digit feature number, e.g. 04")
+    parser.add_argument("--claimed-commit", help="Commit SHA claimed by the builder")
+    parser.add_argument(
+        "--no-git",
+        action="store_true",
+        help="Run degraded disk-only verification when engineer acknowledged no git repo",
+    )
+    args = parser.parse_args()
+
+    project_dir = pathlib.Path(args.project_dir).resolve()
+    if args.mode in ("pre-build", "post-build") and not args.feature:
+        print("ERROR: --feature <NN> is required for pre-build and post-build modes", file=sys.stderr)
+        return 2
+
+    nn: str | None = None
+    if args.feature:
+        if not re.match(r"^\d{2}[a-z]?$", args.feature):
+            print(
+                f"ERROR: --feature '{args.feature}' must be zero-padded two digits (e.g. 04 or 11a)",
+                file=sys.stderr,
+            )
+            return 2
+        nn = args.feature
+
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    rc, inside = run_git(project_dir, "rev-parse", "--is-inside-work-tree")
+    has_git = rc == 0 and inside == "true"
+    if not has_git and not args.no_git:
+        errors.append(
+            "Project is not a git repository (pass --no-git only if the engineer explicitly acknowledged degraded no-git mode)"
+        )
+
+    sections = check_tracker_and_manifest(project_dir, errors, warnings)
+    if not sections:
+        return emit(args.mode, nn, has_git, errors, warnings, {})
+
+    if args.mode == "bootstrap":
+        goal = sections.get("Current Goal", "").strip()
+        if not goal or goal.lower() in ("none", "none.", "- none"):
+            errors.append("progress-tracker.md '## Current Goal' is empty")
+
+    if args.mode in ("pre-build", "post-build") and nn:
+        spec_path = find_feature_spec(project_dir, nn)
+        if not spec_path:
+            errors.append(f"No feature spec matching context/feature-specs/{nn}-*.md")
+        else:
+            needs_design = spec_requires_design(spec_path)
+            if args.mode == "pre-build":
+                # Stale marker check
+                notes = sections.get("Session Notes", "")
+                for line in notes.splitlines():
+                    if "stale:" in line.lower() and (
+                        nn in line or spec_path.name in line
+                    ):
+                        errors.append(
+                            f"Feature {nn} spec is marked stale in Session Notes: {line.strip()}"
+                        )
+
+                # Models check
+                models_sec = sections.get("Models", "")
+                m_build = re.search(r"build:\s*([^\n—]+)", models_sec, re.I)
+                if not m_build or not m_build.group(1).strip() or "<model" in m_build.group(1).lower():
+                    warnings.append(
+                        "progress-tracker.md '## Models' has no recorded build: model yet (ask engineer before first delegation)"
+                    )
+
+                # Pre-build Design Reference gate
+                if needs_design:
+                    design_dir = project_dir / "design"
+                    design_notes = sorted(design_dir.glob(f"{nn}-*.md")) if design_dir.is_dir() else []
+                    if not design_notes:
+                        errors.append(
+                            f"Design gate: {spec_path.name} carries '## Design Reference' but design/{nn}-*.md is missing"
+                        )
+                    else:
+                        note_txt = design_notes[0].read_text(encoding="utf-8", errors="replace")
+                        declined = "DECLINED" in note_txt.splitlines()[0] if note_txt.splitlines() else False
+                        ref_htmls = sorted(design_dir.glob(f"{nn}-*-ref.html"))
+                        if not declined and not ref_htmls:
+                            errors.append(
+                                f"Design gate: design/{nn}-*-ref.html is missing for non-declined design feature {nn}"
+                            )
+                    design_sec = sections.get("Design", "")
+                    if f"feature {nn} designed" not in design_sec.lower():
+                        errors.append(
+                            f"Design gate: progress-tracker.md '## Design' has no 'feature {nn} designed' entry"
+                        )
+
+            if args.mode == "post-build":
+                completed = sections.get("Completed", "")
+                if not re.search(rf"\b{re.escape(nn)}\b", completed):
+                    errors.append(
+                        f"Tracker gate: feature {nn} is not listed under '## Completed' in progress-tracker.md"
+                    )
+
+                in_prog = sections.get("In Progress", "")
+                if not has_git and re.search(rf"\b{re.escape(nn)}\b", in_prog) and not TIMESTAMP_RE.search(in_prog):
+                    warnings.append(
+                        f"No-git mode: '## In Progress' entry for {nn} carried no ISO timestamp"
+                    )
+
+                if has_git:
+                    rc_st, status_out = run_git(project_dir, "status", "--porcelain")
+                    if rc_st == 0 and status_out:
+                        dirty_lines = status_out.splitlines()
+                        # Detect contract forgery under context/ specifically
+                        forged = [
+                            ln for ln in dirty_lines
+                            if "context/" in ln.replace("\\", "/")
+                            and "context/.reviews/" not in ln.replace("\\", "/")
+                        ]
+                        if forged:
+                            errors.append(
+                                "Contract drift / forgery suspected: uncommitted changes in context/ contracts: "
+                                + "; ".join(forged)
+                            )
+                        errors.append(
+                            f"Working tree is not clean ({len(dirty_lines)} dirty file(s)) — possible hallucinated commit"
+                        )
+
+                    if args.claimed_commit:
+                        rc_c, obj_type = run_git(project_dir, "cat-file", "-t", args.claimed_commit)
+                        if rc_c != 0 or obj_type != "commit":
+                            errors.append(
+                                f"Hallucinated commit: claimed SHA '{args.claimed_commit}' does not exist in git"
+                            )
+
+                    rc_t1, _ = run_git(project_dir, "rev-parse", "--verify", f"refs/tags/feat-{nn}")
+                    rc_t2, _ = run_git(project_dir, "rev-parse", "--verify", f"refs/tags/cp{nn}")
+                    if rc_t1 != 0 and rc_t2 != 0:
+                        warnings.append(
+                            f"No git tag 'feat-{nn}' (or 'cp{nn}') found for completed feature {nn}"
+                        )
+
+                if needs_design:
+                    design_dir = project_dir / "design"
+                    ref_htmls = sorted(design_dir.glob(f"{nn}-*-ref.html")) if design_dir.is_dir() else []
+                    check_doc = project_dir / "docs" / "CHECK.md"
+                    if ref_htmls and (not check_doc.is_file() or check_doc.stat().st_size == 0):
+                        errors.append(
+                            f"Design compliance gate: design/{nn}-*-ref.html exists but docs/CHECK.md compliance note is missing"
+                        )
+
+    counts = count_ledger_and_reviews(project_dir, nn)
+    return emit(args.mode, nn, has_git, errors, warnings, counts)
+
+
+def emit(
+    mode: str,
+    feature: str | None,
+    has_git: bool,
+    errors: list[str],
+    warnings: list[str],
+    counts: dict[str, int],
+) -> int:
+    passed = len(errors) == 0
+    for w in warnings:
+        print(f"WARN: {w}", file=sys.stderr)
+    for e in errors:
+        print(f"FAIL: {e}", file=sys.stderr)
+
+    payload = {
+        "ok": passed,
+        "mode": mode,
+        "feature": feature,
+        "degradedNoGit": not has_git,
+        "errors": errors,
+        "warnings": warnings,
+        "artifactCounts": counts,
+    }
+    print(json.dumps(payload, indent=2))
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

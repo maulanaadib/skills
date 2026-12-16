@@ -175,7 +175,7 @@ Only if the product has a UI. Needed because `ui-context.md` is a foundation fil
   hand them the screen list (from the `## Screens` table — write it first, even
   provisionally, so the tool has something to work from), the three files
   (`ui-context.md` tokens so far, `product-context.md`, `project-overview.md`),
-  and tell them to return with a `design-<name>.pen` (or PNG) saved at the
+  and tell them to return with a prototype (`-ref.html` or PNG) saved at the
   project root. On return, **extract from it instead of asking** (same rule as
   the design-reference gate above) and record it under `## Design Reference`.
   This gate is what connects the suite to the design tool: without it, tokens

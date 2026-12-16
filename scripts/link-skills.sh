@@ -17,6 +17,12 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DESTS=("$HOME/.agents/skills" "$HOME/.claude/skills")
+FORCE=0
+for arg in "$@"; do
+  if [ "$arg" = "--force" ] || [ "$arg" = "-f" ]; then
+    FORCE=1
+  fi
+done
 
 # Collect the repo's skills once, link into every destination.
 names=()
@@ -56,9 +62,13 @@ for DEST in "${DESTS[@]}"; do
     target="$DEST/$name"
 
     if [ -e "$target" ] && [ ! -L "$target" ]; then
-      # A real directory already holds this name. Refuse rather than destroy it.
-      echo "skipped  $name at $DEST: a real directory already exists there (not a symlink)."
-      continue
+      if [ "$FORCE" -ne 1 ]; then
+        # A real directory already holds this name. Refuse rather than destroy it unless --force was passed.
+        echo "skipped  $name at $DEST: a real directory already exists there (pass --force to replace with a symlink)."
+        continue
+      fi
+      rm -rf "$target"
+      echo "replaced $name at $DEST (real directory -> symlink)"
     fi
 
     if [ -L "$target" ]; then

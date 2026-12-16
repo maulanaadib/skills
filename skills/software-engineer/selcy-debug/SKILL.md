@@ -1,7 +1,7 @@
 ---
 name: selcy-debug
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Agent
-description: "Run /selcy-debug when something is broken. Reproduces the bug on demand, narrows it to the smallest failing surface, changes one thing at a time, fixes the root cause with the smallest possible change, and hands a regression test to /selcy-test. No features, no extra refactors."
+description: "Investigates and fixes bugs systematically — reproducing on demand, localizing to the smallest failing surface, testing one hypothesis at a time, applying the minimal root-cause fix, and handing off a regression test without extra refactors. Use when tests fail, runtime behavior breaks a written spec or standard, or an orchestrator build fails on a contract-defined bug."
 ---
 
 ## What this skill does

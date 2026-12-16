@@ -35,26 +35,25 @@ Update this file whenever the current phase, active feature, or implementation s
 
 _feature NN designed, artifacts at `design/NN-*.md` + `-ref.html`_
 
-Satu baris per feature, ditulis oleh `/selcy-design` saat feature itu selesai
-didesain. Dibaca oleh `/selcy-orchestrator` sebagai syarat feature itu boleh
-dibangun: jika spec membawa `## Design Reference` dan baris ini tidak ada,
-design dijalankan dulu, builder belum di-spawn.
+One line per feature, written by `/selcy-design` when that feature's screens are
+designed. Read by `/selcy-orchestrator` as the pre-build gate: if a spec carries
+`## Design Reference` and this line is absent, `/selcy-design` runs before the
+builder is spawned.
 
 ## Models
 
 _build: <MODEL> — review: <MODEL> — test: <MODEL> — build fallback: <MODEL, optional>_
 
-Tiga baris per peran, ditanyakan sekali oleh `/selcy-orchestrator` di Phase A
-(build, review, test) atau diramaikan oleh `/selcy-orchestrator-ops` saat
-probing provider menemukan model hidup/mati, lalu dipakai ulang untuk setiap
-feature — bukan ditanyakan ulang per tick. `/selcy-orchestrator` membaca
-`build:` sebelum delegation builder pertama, `review:`/`test:` sebelum sesi
-review/test, dan `/selcy-orchestrator-ops` membaca seksi ini sebelum
-re-delegasi. Pengisian di luar ketiga peran itu, atau mengganti salah satu
-setelah loop berjalan, adalah keputusan engineer — worker tidak pernah
-memilih model sendiri. Baris kosong artinya peran itu belum ditanyakan;
-`build fallback:` hanya ada bila engineer menamainya, dan deployment yang
-menggunakannya dicatat di kartu.
+One line per role, asked once by `/selcy-orchestrator` during Phase A (build,
+review, test) or updated by `/selcy-orchestrator-ops` when provider probing
+discovers a live/dead model, then reused across every feature rather than
+re-asked per tick. `/selcy-orchestrator` reads `build:` before the first builder
+delegation and `review:`/`test:` before review/test sessions;
+`/selcy-orchestrator-ops` reads this section before re-delegation. Filling or
+changing any role is the engineer's decision — a worker never picks a model on
+its own. A blank value means the role has not been asked yet; `build fallback:`
+is present only if the engineer named one, and any run that falls back records it
+on the card.
 
 ## Session Notes
 
@@ -62,25 +61,21 @@ menggunakannya dicatat di kartu.
 
 ## Context Bundle State
 
-_`context/error-handling.md` — ada — `/selcy-sdd`_
-_`context/feature-specs/` — ada — `/selcy-sdd`_
-_`context/debt.md` — akan muncul saat dipakai — `/selcy-debt`_
-_`context/.reviews/` — akan muncul saat dipakai — `/selcy-check review`_
-_`context/debug-log.md` — akan muncul saat dipakai — `/selcy-debug`_
-_`docs/prd.md` — ada — engineer (input sdd, bukan bagian bundle — status: arsip)_
+_`context/error-handling.md` — exists — `/selcy-sdd`_
+_`context/feature-specs/` — exists — `/selcy-sdd`_
+_`context/debt.md` — will appear when used — `/selcy-debt`_
+_`context/.reviews/` — will appear when used — `/selcy-check review`_
+_`context/debug-log.md` — will appear when used — `/selcy-debug`_
+_`docs/prd.md` — exists — engineer (sdd input, outside bundle — status: archived)_
 
-Satu baris per file bundle: nama file, status, penulis. Ditulis oleh
-`/selcy-sdd` saat seeding dengan semua file yang baru ditulisnya, **plus**
-tiga entri yang belum ada dan terbuka mengakuinya: `context/debt.md` (oleh
-`/selcy-debt`), `context/.reviews/` (oleh `/selcy-check review`), dan
-`context/debug-log.md` (oleh `/selcy-debug`). File
-bundle yang ada di disk tetapi tidak terdaftar di sini adalah sinyal drift,
-bukan misteri. `/selcy-sync` Step 1 memeriksa bagian ini ada — hilang =
-flag, bukan tulis ulang. Baris terakhir adalah **entri informational**,
-bukan entri bundle: `docs/prd.md` adalah input `/selcy-sdd` baca sebelum
-bundle ada, dan setelah bundle di-generate tidak ada skill yang membacanya
-lagi — sehingga drift prd↔bundle tidak terdeteksi siapa pun. Mendaftarnya
-di sini dengan status `arsip` tidak membuatnya jadi bagian bundle; itu
-membuatnya **terlihat**: barisnya bilang "file ini ada, punya sejarah,
-dan tidak ada reader aktif" — sehingga saat prd berubah, sync Step 1 bisa
-menyebut drift-nya alih-alih tidak tahu file itu ada sama sekali.
+One line per bundle file: path, status (`exists` or `will appear when used`),
+and writer. Seeded by `/selcy-sdd` (or `/selcy-audit`) with every file written
+during bootstrap plus the three files that appear later when first needed:
+`context/debt.md` (`/selcy-debt`), `context/.reviews/` (`/selcy-check review`),
+and `context/debug-log.md` (`/selcy-debug`). A file on disk under `context/`
+that is absent from this manifest is a drift signal, not a mystery.
+`/selcy-sync` Step 1 verifies this section exists and matches disk — a mismatch
+is flagged, never silently rewritten. The final line is **informational**, not a
+bundle contract: `docs/prd.md` is read by `/selcy-sdd` before the bundle exists
+and has no active reader afterward, so listing it with `status: archived` keeps
+PRD-to-bundle drift visible to `/selcy-sync` Step 1.

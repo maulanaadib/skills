@@ -48,11 +48,11 @@ One skill per phase. Run only the ones a change needs.
 | `selcy-brainstorm` | software-engineer | Run `/selcy-brainstorm` before `/selcy-sdd`, when the idea is still a feeling. Interviews you until the vague idea is a clear PRD — problem, audience, MVP boundary, what is explicitly out — and writes `docs/prd.md`. It does not touch `context/`; its output is the input to the `/selcy-sdd` interview, not a substitute for it. |
 | `selcy-sdd` | software-engineer | Run `/selcy-sdd` once at project start. Interviews you in structured rounds (product, stack, architecture shape, security, error handling, testing, deployment, **design first vs build directly**), then batch generates the whole spec-driven development context bundle plus numbered feature specs. Safe to resume in a new chat. `/selcy-sdd change` is the modification door: interviews a deliberate change, computes its blast radius, and writes one change spec. |
 | `selcy-audit` | software-engineer | Run `/selcy-audit` once on a codebase that already exists and has no context bundle. Reads the real code and reverse-engineers the same bundle from it, so the rest of the loop works on a project you did not start from scratch. Observes, never invents. |
-| `selcy-design` | software-engineer | Run `/selcy-design` before `/selcy-implement` for any feature whose spec carries a `## Design Reference`. Three backends, recorded once in `ui-context.md`: the pen.dev CLI (Backend A, Linux), Open Design on Windows / VS Code / opencode (Backend B), or Open Design on a Linux daemon via MCP (Backend C). Either way it appends the feature's screens to the project's single design collection, resolves cross-screen inconsistencies before they reach the builder, exports the builder's `-ref.html` plus PNG, and writes `design/NN-name.md` naming screens and tokens. Applies the anti-slop and ui-ux-pro-max quality bars (five companion skills, listed under Requirements below); opens the inspiration shelf when a design decision is stuck. `/selcy-design full` is the batch mode: every UI feature's screens in one chat, one review of the whole surface before any build — for products whose data model is already stable; the engineer picks it, it is never imposed. Pair worker with `/selcy-implement` for UI. |
+| `selcy-design` | software-engineer | Run `/selcy-design` before `/selcy-implement` for any feature whose spec carries a `## Design Reference`. Uses Open Design via MCP (Windows/desktop MCP host or Linux/macOS daemon), detected once and recorded in `context/ui-context.md`. Appends each feature's screens to the project's single Open Design project, resolves cross-breakpoint inconsistencies before they reach the builder, links `design/NN-<slug>-ref.html` plus headless PNG screenshots, and writes `design/NN-name.md` naming screens and tokens. Applies the anti-slop and `ui-ux-pro-max` quality bars (five companion skills, listed under Requirements below); opens the inspiration shelf when a design decision is stuck. `/selcy-design full` is the batch mode: every UI feature's screens in one chat, one review of the whole surface before any build — for products whose data model is already stable; the engineer picks it, never imposed. Pair worker with `/selcy-implement` for UI. |
 | `selcy-implement` | software-engineer | Run `/selcy-implement` to build one feature spec into working code. Reads the context bundle, gates on input coverage so nothing load bearing is invented mid build, builds (treating a `## Design Reference` and its exported `-ref.html` as the visual contract: token and structure, never code to copy), runs the spec's Check When Done, updates progress-tracker.md, and commits. One feature per chat. |
 | `selcy-check` | software-engineer | Run `/selcy-check` before closing a feature. `verify` runs the real app and proves the feature behaves per its spec; `review` reads the diff on a fresh model and ranks findings — the diff is uncommitted changes plus the commits since the feature went In Progress, so review works after the builder has committed. Read only, never edits code. |
 | `selcy-test` | software-engineer | Run `/selcy-test` after `/selcy-implement` builds a feature. Scopes from the feature's committed range (tag first, then the range since it went In Progress) so it still works after the builder has committed, reads the testing standards to know what must be covered first, and picks the right strategy per file. Saves the framework choice so it never asks twice. |
-| `selcy-deploy` | software-engineer | Run `/selcy-deploy` when deploying or handing off a project. Cloudflare Pages/Workers, Supabase Edge CORS, env build vs CI secrets, GPS/HTTPS context; runs preflight checks and writes docs/DEPLOY.md so the next deploy does not rediscover what this one paid for. |
+| `selcy-deploy` | software-engineer | Run `/selcy-deploy` when deploying or handing off a project across Dokploy, Coolify, Cloudflare Pages/Workers/Tunnels, or Supabase Edge Functions. Audits build-time env vars vs CI secrets, Traefik/CORS/custom-domain routing, secure-context requirements, and rollback readiness, then writes `docs/DEPLOY.md` so the next deploy does not rediscover what this one paid for. |
 | `selcy-debug` | software-engineer | Run `/selcy-debug` when something is broken. Reproduces the bug on demand, narrows it to the smallest failing surface, fixes the root cause with the smallest change, and hands a regression test to `/selcy-test`. |
 | `selcy-grill` | software-engineer | Run `/selcy-grill` before a change whose design is still open. Interviews you across the design tree, one round at a time, until every branch is resolved, then writes the decision to the standards file that owns it. The interview primitive behind `/selcy-sdd`, usable on its own. |
 | `selcy-debt` | software-engineer | Run `/selcy-debt` when you find a bug that is not yours, or learn a gotcha the next chat needs. Records pre-existing bugs with the feature that owns them and per-module gotchas in `context/debt.md`, so the current chat stays clean and the finding has a home. Never fixes anything. |
@@ -72,7 +72,7 @@ Uses [npx skills](https://github.com/vercel-labs/skills).
 npx skills@latest add maulanaadib/skills
 ```
 
-**Beta — `selcy-ai/skills`:** the development repo. Newer (three design backends plus the all-in design pass, prefix-aware orchestrator, serial default), but not yet proven stable — expect changes without notice. Only use this if you want the bleeding edge.
+**Beta — `selcy-ai/skills`:** the development repo. Newer (Open Design MCP design worker plus the all-in design pass, prefix-aware orchestrator, parallel waves), but not yet proven stable — expect changes without notice. Only use this if you want the bleeding edge.
 
 ```bash
 npx skills@latest add selcy-ai/skills
@@ -217,9 +217,9 @@ It never invents a fact to fill a gap, never overwrites a bundle or a hand-writt
 
 1. **Interviews the change**, using the `/selcy-grill` discipline: design tree, rounds, the whole frontier per round, every question a panel with one `(recommended)`. The consequences arrive as branches of the tree — a change that touches auth also touches the session store, the middleware, and every route that reads the session, and each of those is a question: *keep it, change it, or break it?*
 2. **Computes the blast radius.** For each surface the change touches, it checks it against every bundle file and every feature spec that names it. **Every item carries three things, and an item missing any of them is not finished:**
-   - **Konsekuensi** — what the change does to that surface, with the file and section.
-   - **Solusi** — the concrete step that keeps the repo working: a command (`/selcy-sdd specs 03-customers-projects`, `/selcy-sync`) or a named edit. Not a principle — a step you can run.
-   - **Pencegahan** — what to do **before** the change. When the blast radius touches a surface with no test coverage, it says so and recommends `/selcy-test` for that surface **before** the change, not after.
+   - **Consequence** — what the change does to that surface, with the file and section.
+   - **Solution** — the concrete step that keeps the repo working: a command (`/selcy-sdd specs 03-customers-projects`, `/selcy-sync`) or a named edit. Not a principle — a step you can run.
+   - **Prevention** — what to do **before** the change. When the blast radius touches a surface with no test coverage, it says so and recommends `/selcy-test` for that surface **before** the change, not after.
 3. **Writes one change spec**, `context/feature-specs/NN-change-<name>.md`, with everything a feature spec carries plus two sections a change owns: `## What This Changes` (status quo → new state, per surface) and `## Blast Radius`. **Its `## Check When Done` must include at least one item that proves existing behavior still works** — that is what lets `/selcy-check verify` catch a regression without any change to that skill.
 
 **One change per spec, one spec per chat.** The same rule as features. A change that touches three surfaces is three change specs, each in its own chat, so a mistake in one never reaches the others. You may change anything you like, as many times as you like — just not all at once.
@@ -285,13 +285,13 @@ A senior test engineer writing the suite the code deserves. Test what a caller r
 **Commands:**
 
 ```bash
-/selcy-test              # scopes from your git working tree, no scope question
+/selcy-test              # scopes from uncommitted changes or the feature's committed range
 ```
 
 **What it does, in order:**
 
 1. Reads `context/testing-standards.md` first, because that file already decided what this project must test first (anything doing money, auth, or permissions), which runners to use, and what done means. It does not rederive those choices per feature.
-2. Determines scope from git: changed but uncommitted files. The working tree decides; it never asks a scope question. More than 15 files → it asks whether to scope to the feature's own area.
+2. Determines scope from git without asking a scope question: uncommitted changes first (when the build is still open), falling back to the feature's committed range (`feat-<NN>` tag first, then previous tag to `HEAD`, then commits since the feature went In Progress) so it still works after `/selcy-implement` has committed, and finally filesystem mtimes on a repo-less project. More than 15 files → it asks whether to scope to the feature's own area.
 3. Classifies each changed file and picks the right strategy:
 
    | File type | Strategy |
@@ -324,11 +324,11 @@ A bug is a case to be proven, not a guess to be patched. It runs a disciplined l
 ```bash
 /selcy-debug
 
-Observed: pembayaran 15000 ke utang 10000 malah tersimpan, saldo jadi -5000
-Expected: ditolak. Spec 05-debt-payment.md "Invariants" bilang
-          "Total pembayaran tidak boleh melebihi debt.amountSen"
-Reproducible: login → buka customer detail → catat pembayaran 15000
-              di utang yang saldonya 10000. Terjadi setiap kali.
+Observed: paying 15000 toward a 10000 debt succeeds and leaves a -5000 balance
+Expected: rejected. Spec 05-debt-payment.md "Invariants" states
+          "Total payments must never exceed debt.amountCents"
+Reproducible: log in → open customer detail → record a 15000 payment
+              on a debt whose remaining balance is 10000. Happens every time.
 ```
 
 | Field | What it wants |
@@ -625,22 +625,24 @@ The fourteen skills exist because each is a distinct job with a distinct contrac
 
 Any Agent Skills client: Claude Code, OpenCode, Codex, Cursor, GitHub Copilot, Gemini CLI, Windsurf, and [75 more](https://agentskills.io/clients). No runtime, no service, no tokens. `git` is the only required CLI — used by `/selcy-test`, `/selcy-check review`, and `/selcy-sync`. `/selcy-deploy` has its own preflight CLI requirements, named in its own skill.
 
-`/selcy-design` optionally leans on five companion skills that are not part of this repo: `antislop`, `antislop-ui`, `antislop-layoutmobile`, `antislop-copywriting` (the quality bars it applies), and `ui-ux-pro-max` (queried through `scripts/search.py --domain <style|color|chart|ux|typography|gsap> "<query>"`). Install them into the same agent and `/selcy-design` applies their bars automatically; without them the skill still runs and still hits its own checks — the bars are additive, never blocking.
+`/selcy-design` checks for five companion quality-bar skills that live outside this repo before generating screens: `antislop`, `antislop-ui`, `antislop-layoutmobile`, `antislop-copywriting`, and `ui-ux-pro-max` (queried via `<ui-ux-pro-max-dir>/scripts/search.py --domain <style|color|chart|ux|typography|gsap> "<query>"`). When full quality-bar enforcement is expected and that companion profile is missing, `/selcy-design` stops and reports the gap up front rather than silently degrading into an unverified frame that downstream skills would mistake for a fully gated mockup.
 
 `/selcy-orchestrator` is the exception. It additionally requires a Hermes profile with the kanban toolset and `opencode` on PATH. See **[docs/orchestrator-runbook.md](docs/orchestrator-runbook.md)**.
 
 ## Verifying this repo
 
-Two read-only scripts in `tools/` check the skills themselves, and nothing in `skills/` ships them — they are repo tooling, not part of the bundle an agent installs.
+Four read-only scripts in `tools/` check the skills themselves, and nothing in `skills/` ships them — they are repo tooling, not part of the bundle an agent installs.
 
 ```bash
 python tools/validate_skills.py   # all 14 SKILL.md files against the official skills_ref validator
-python tools/check_refs.py        # every /selcy-* reference resolves to a skill that exists
+python tools/check_refs.py        # every /selcy-* and @selcy-* reference resolves to a skill that exists
+python tools/lint_skills.py       # YAML safety, <500-line budget, references/ links & anchors, anti-drift & portability checks
+python tools/eval_triggers.py     # deterministic TF-IDF trigger routing & pairwise description collision check
 ```
 
-Run `validate_skills.py` before committing any change to a `SKILL.md` frontmatter — a field the spec does not allow fails the whole skill, not just the line. Run `check_refs.py` when a rename or a new skill changes what skills can be called. Both exit non-zero on a problem, so they drop straight into a pre-commit hook or CI.
+Run `validate_skills.py`, `lint_skills.py`, and `eval_triggers.py` before committing any change to a skill or `README.md` — strict YAML errors, broken `references/` links, hardcoded machine paths, stale backend names, mixed-language prose, over-budget `SKILL.md` files, or description routing regressions all exit non-zero. Run `check_refs.py` whenever a skill is renamed or added.
 
-Both run on every push and pull request that touches `skills/` or `tools/` — [.github/workflows/validate-skills.yml](.github/workflows/validate-skills.yml). A change to a skill that breaks the frontmatter or leaves a dangling `/selcy-*` reference fails the check there before it lands here.
+All four run on every push and pull request that touches `skills/`, `tools/`, `docs/`, or `README.md` — [.github/workflows/validate-skills.yml](.github/workflows/validate-skills.yml).
 
 ## License
 

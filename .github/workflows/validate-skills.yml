@@ -3,11 +3,15 @@ name: Validate skills
 on:
   push:
     paths:
+      - "README.md"
+      - "docs/**"
       - "skills/**"
       - "tools/**"
       - ".github/workflows/validate-skills.yml"
   pull_request:
     paths:
+      - "README.md"
+      - "docs/**"
       - "skills/**"
       - "tools/**"
       - ".github/workflows/validate-skills.yml"
@@ -33,3 +37,9 @@ jobs:
 
       - name: Check cross-references between skills
         run: python tools/check_refs.py
+
+      - name: Lint YAML safety, line budget, reference links, portability, and drift
+        run: python tools/lint_skills.py
+
+      - name: Evaluate trigger routing and description collision floor
+        run: python tools/eval_triggers.py --min-rank1 90

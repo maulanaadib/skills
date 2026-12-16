@@ -1,7 +1,7 @@
 ---
 name: selcy-test
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Agent, AskUserQuestion
-description: "Run /selcy-test after /selcy-implement builds a feature, to write the test suite the feature deserves. Scopes from the feature's committed range (tag first, then the range since it went In Progress) so it still works after the builder has committed, reads the context/ testing standards to know what must be covered first, and picks the right strategy per file: happy path, edge cases, error states, accessibility. Saves the framework choice so it never asks twice."
+description: "Writes a targeted test suite for a feature from context/testing-standards.md, scoping automatically from uncommitted changes or the feature's committed range (feat-<NN> tag or commits since In Progress) and classifying files by testing strategy. Use after /selcy-implement builds a feature, when adding regression coverage before a blast-radius change, or in an independent test session."
 ---
 
 ## What this skill does

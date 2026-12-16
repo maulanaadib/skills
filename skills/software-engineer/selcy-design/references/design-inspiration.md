@@ -1,64 +1,53 @@
-# Design inspiration — when stuck, look here
+# Design Inspiration Shelf — Consult Before Generating
 
-Daftar referensi yang **dibuka saat desain**, bukan sekadar dipasang. Tiap
-baris menjawab satu pertanyaan: "saya stuck, pola seperti apa yang cocok?"
+Curated reference sources mapped to concrete UI design questions. Before generating any screen in Step 2, declare **at least one specific pattern** (`source + block/pattern + reason`) from this shelf in `design/NN-<slug>.md` and use its structure, rhythm, or motion in your Open Design prompt.
 
-Tiap baris punya framing problem → buka repo/link → tiru pola, bukan copy
-hasil. Jika butuh navigasi cepat, `21st.dev` tidak ada (berbayar,
-ditolak maulana 2026-10-20), dan `reactbits` tidak ada (React-only, ditolak).
+> **Rule:** adapt structural patterns (section order, hierarchy, motion rhythm) using the project's `context/ui-context.md` tokens — never copy raw markup or foreign palettes verbatim. `21st.dev` (paid) and `reactbits` (React-locked) are intentionally excluded.
 
-## Repo yang sudah ada lokal (bisa dibaca langsung)
+## Bundled & Local Reference Repositories
 
-### awesome-design-md (VoltAgent) — anatomi halaman periodik
-Paling berguna saat menemukan tipe halaman baru dan belum mencari ide.
-Berisi deskripsi tipe halaman (landing, pricing, dashboard, footer,
-testimoni) yang dipecah menjadi blok penyusunnya (hero, CTA, tabel harga,
-kartu status, gulir animasi).
+Local reference clones (when installed on the host) live under `$SELCY_DESIGN_REFS`, `$HERMES_DESIGN_REFS`, or `~/.hermes/profiles/selcy/cache/design-refs/<repo-name>`. Bundled Magic UI component specs ship directly with this skill under `magicui-components/` ([magicui-components/README.md](magicui-components/README.md)).
 
-kurang lebih `/root/.hermes/profiles/selcy/cache/scratch/design-eval/awesome-design-md`
-Buka saat: "saya sedang membuat halaman X, blok penyusun apa saja yang wajib ada?"
+### `awesome-design-md` (VoltAgent) — page anatomy & block composition
+Breaks common page types (landing, pricing, dashboard, settings, footer, testimonials) into their constituent functional blocks (hero, CTA hierarchy, comparison table, status cards, scroll cadence).
+- **Use when:** starting a page type and deciding which structural blocks belong on the screen and in what order.
 
-### magicui (magicuidesign/magicui) — efek & komponen visual siap pakai
-Ships komponen interaktif (kartu sorot penyorot kursor, border bersinar,
-nampan marquee, teks animasi, latar pola titik/grid, hujan meteor, dll).
-Lisensi MIT. Sudah 65 JSON komponen di folder ini.
-Buka saat: "halaman terasa datar, butuh aksen atau satu efek interaktif".
-Penanganan lanjutan: lihat `references/magicui-components/<nama>.json` untuk memerintah pemasangan.
+### `magicui` (`magicuidesign/magicui`) — ready-made interactive accents
+64 MIT-licensed interactive components indexed locally in `magicui-components/*.json` (spotlight cards, border beams, marquees, bento grids, animated counters, subtle grid/dot backgrounds).
+- **Use when:** a surface feels flat and needs one deliberate interactive accent or structured bento layout.
+- **Install rule:** always copy the exact CLI command from the JSON file's `installation` field — never type install URLs from memory.
 
-### shadcn-ui (shadcn-ui/ui) — basis komponen yang dipakai ribuan proyek
-Komponen "kerangka" yang terbuat dengan baik (dialog, dropdown, select,
-sidebar, calendar, command palette, chart). Tampilannya sengaja dibuat
-tanpa gaya khas agar bisa kustom sesuai tema.
-Buka saat: "butuh komponen UI standar (input, modal, navigasi), bukan efek".
-Lanjutan: pemasangan melalui MCP shadcn yang terdaftar di `~/.config/opencode/opencode.json`.
+### `shadcn-ui` (`shadcn-ui/ui`) — foundational UI primitives
+Accessible, unstyled/themeable structural components (dialogs, selects, dropdowns, sidebars, command palettes, data tables, calendars, charts).
+- **Use when:** the screen needs standard interactive controls, overlays, or navigation chrome styled to `ui-context.md` tokens.
 
-### animata (codse/animata) — pola layout + animasi scroll
-Kumpulan contoh layout/animasi bergulir (bento grid, daftar kartu, gulir parallax, teks efek reveal).
-Buka saat: "gulir halaman terasa statis, butuh pola pengungkapan scroll".
+### `animata` (`codse/animata`) — layout & scroll-reveal patterns
+Bento grids, card stacks, parallax scroll sections, and progressive text/section reveals.
+- **Use when:** vertical scrolling feels static and needs structured spatial rhythm.
 
-### neobrutalism-components (ekmas) — fallback gaya visual total
-Gaya neobrutalisme (tebal, border solid, warna kontras tinggi) sebagai fallback visual saat keputusan desain macet dan butuh gaya yang sengaja "berani" (non-AI-slop).
-Buka saat: "tampilan terlalu aman/biasa, butuh gaya yang berkarakter".
+### `neobrutalism-components` (`ekmas`) — high-contrast character fallback
+Bold borders, crisp offset shadows, and high-contrast geometry.
+- **Use when:** a design looks overly generic or timid and the product domain suits an unapologetically bold visual voice.
 
-### css-button-generator (stepura-v-g) — inventaris tombol
-Generator tombol CSS murni (ribuan gaya + source code).
-Buka saat: "tombol tidak menonjol, perlu variasi".
+### `css-button-generator` (`stepura-v-g`) — pure-CSS button treatments
+Pure CSS button states, micro-interactions, and focus/hover treatments.
+- **Use when:** primary or secondary CTAs lack tactile hierarchy.
 
-## Situs referensi (dibuka saat sedang mencari ide, tidak ada repo)
+## Web Showcases (Browse When Exploring Direction)
 
-| Situs | Untuk apa |
+| Source | Best for |
 | --- | --- |
-| motionsites.ai | showcase situs dengan animasi terbaik (buka saat butuh inspirasi gerakan) |
-| freefrontend.com/scroll-trigger-js | daftar pola animasi scroll-trigger |
-| designprompts.dev | prompt desain + ide konsep |
-| ui.aceternity.com | komponen efek (mirip magicui) |
-| getdesign.md/design-md | template anatomi halaman periodik |
-| designmd-store.com | template mockup siap pakai |
-| MDN filter reference | dokumentasi resmi filter CSS (grayscale, blur, dll) |
+| `motionsites.ai` | Production motion and transition showcases |
+| `freefrontend.com/scroll-trigger-js` | Scroll-triggered reveal patterns |
+| `designprompts.dev` | Visual direction prompts and layout concepts |
+| `ui.aceternity.com` | Hero and interactive surface accents |
+| `getdesign.md/design-md` | Periodic table of page anatomy templates |
+| `designmd-store.com` | Reference layout breakdowns |
+| MDN CSS Filter Reference | Native CSS filter/backdrop composition |
 
-## Aturan memakai referensi ini
+## Reference Discipline
 
-1. Jangan copy-paste kode/hasil mentah — ambil pola strukturnya (urutan blok, gerakan, ritme) dan terapkan dengan token proyek.
-2. Wajib tunduk pada pilar kualitas: `antislop*` + `ui-ux-pro-max` (lihat bagian "Pilar kualitas" di SKILL.md utama).
-3. Setiap referensi yang dipanggil wajib dicatat di `design/NN-*.md` (referensi yang dipanggil + pola yang diterapkan) agar bisa dditelusuri.
-4. Ketika mengambil pola dari repo lokal, baca filament sumbernya (file `.tsx`/`.css`), jangan hanya lihat tampilan akhirnya.
+1. **Adapt patterns, never paste foreign themes.** Translate block order, grid proportions, and motion cues into the project's own hex, font, and radius tokens.
+2. **Quality bars still govern.** Every borrowed pattern must pass `antislop*`, `ui-ux-pro-max` (4.5:1 contrast, 44px+ touch targets), and cross-breakpoint consistency.
+3. **Traceability is mandatory.** Record every used source and exact block/pattern in `design/NN-<slug>.md` under **References used**; verify after generation (Reference Gate) that the declared pattern actually appears in the resulting artifact.
+4. **Read source files when inspecting local repos.** Inspect `.tsx` / `.css` structure rather than guessing from filenames.

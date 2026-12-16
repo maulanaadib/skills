@@ -1,7 +1,7 @@
 ---
 name: selcy-grill
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Agent, AskUserQuestion
-description: "Run /selcy-grill on any decision in a running project. Interviews you relentlessly across the design tree until every branch is resolved, then writes the decision down where the bundle keeps it. The interview primitive behind /selcy-sdd, usable on its own. Use it before a change whose design is still open."
+description: "Walks the frontier of an open technical or product decision in batched panels (2–4 options, one recommended) after reading codebase facts first, then writes the ratified decision to its owning standards file or decisions/. Use before a change whose design is still open, when /selcy-implement blocks on an owed decision, or when revising a context/ standard."
 ---
 
 ## What this skill does
