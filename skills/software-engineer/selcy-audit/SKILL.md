@@ -168,6 +168,27 @@ Never edit anything in verify mode. It is a report. `/selcy-sync` is the tool th
 - **Never edits the feature list or decides what to build next.** It reports what the repo shows is unfinished; what to do about it is the engineer's.
 - **Never fixes the findings it surfaces.** It reports them. Recording them is `/selcy-debt`, fixing them is `/selcy-implement` or `/selcy-debug`.
 
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "I can't find the SLO or deploy target in the repo, so I'll write sensible industry defaults." | Inventing undocumented facts makes downstream builders enforce rules the codebase never had. Write `not evident from the repo`. |
+| "There's a clear security bug in `auth.ts` — I'll fix it while auditing." | Auditing is read-only on app code. Report it for `/selcy-debt` or `/selcy-debug` and finish the bundle cleanly. |
+| "The repo already has a `context/` folder, I'll overwrite it with a fresh scan." | Overwriting destroys hand-curated decisions. Route to `verify` mode or ask before touching existing bundle files. |
+
+## Red Flags
+
+- Writing any `context/` field without quoting the real file, schema, route, or config that proves it.
+- Editing application source code, fixing bugs found during survey, or silently replacing a human-written `AGENTS.md`.
+- Running `/selcy-sdd` automatically instead of documenting what the brownfield codebase actually does.
+
+## Verification
+
+- [ ] Every documented stack entry, boundary, entity, route, and standard cites real observed repo evidence (gaps marked `not evident from the repo`).
+- [ ] Existing `context/` or human-authored `AGENTS.md` files were not overwritten without explicit confirmation.
+- [ ] Zero application code modified; uncovered bugs/gaps reported for `/selcy-debt`.
+- [ ] Generated bundle passes `verify-gate.py "<project-dir>" --mode bootstrap` (in generate mode).
+
 ## Portability
 
 Any Agent Skills client on macOS, Linux, Windows. Shell snippets are POSIX reference; use your agent's cross platform file tools for every file action. The survey table above names what to look for, not literal filenames for every stack; read the equivalents for the language you find.

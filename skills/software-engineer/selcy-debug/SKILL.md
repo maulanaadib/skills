@@ -177,6 +177,28 @@ table holds the one-call probe that divides them.
 - Never pastes raw credentials, tokens, cookies, or `Authorization` headers into chat output, repro scripts, or `context/debug-log.md` (always replace with `<REDACTED>`).
 - Never edits a standards file or a spec to make the observed behavior correct.
 
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "I can see the null pointer right here — I'll add an `if` guard without reproducing." | Patching a symptom without a failing loop leaves the root cause alive. Build the tight pass/fail reproducer first (Step 1). |
+| "Let me try three plausible fixes at once to save time." | Stacking untested edits makes it impossible to know what fixed what and introduces regressions. One confirmed hypothesis, one minimal change. |
+| "It's probably the user's missing env var or dashboard setting." | Blaming config without running a live dividing probe wastes hours on healthy setups. Probe before attributing. |
+| "The trace is helpful, I'll paste the full curl output with headers into `debug-log.md`." | Captured traces leak live credentials into git. Always replace secrets, cookies, and `Authorization` headers with `<REDACTED>`. |
+
+## Red Flags
+
+- Editing application code before Step 1 reproduces the bug on demand.
+- Leaving `context/debug-log.md` unwritten (losing rejected hypotheses for future chats) or shipping a fix without a regression test naming its origin.
+- Refactoring unrelated modules or fixing a pre-existing out-of-scope bug instead of recording it via `/selcy-debt`.
+
+## Verification
+
+- [ ] Tight pass/fail feedback loop reproduced the exact Step 0 symptom before any code edit.
+- [ ] Single confirmed root cause fixed minimally; bug no longer reproduces AND feature `Check When Done` stays green.
+- [ ] Regression test written or handed off to `/selcy-test` with bug origin named; `context/debug-log.md` updated with confirmed and rejected hypotheses.
+- [ ] Zero raw secrets, tokens, cookies, or auth headers pasted anywhere (all `<REDACTED>`).
+
 ## Portability
 
 Any Agent Skills client on macOS, Linux, Windows. Commands are reference; use the project's real test and run commands and your agent's own tools. The investigation can run in a subagent or inline if your tool has no subagents.

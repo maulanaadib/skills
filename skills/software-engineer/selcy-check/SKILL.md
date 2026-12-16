@@ -169,6 +169,28 @@ that will be reopened by a user.
 - Never guesses a mode.
 - Never reviews on the same model that wrote the code — not as a fallback, not when the client has no subagents. Same-model review is **declined** or labeled **desk review, read only** with the weakness named in the report.
 
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "The code clearly implements the checklist item — no need to start the app." | Reading code proves nothing about runtime behavior. `verify` mode runs every `Check When Done` command against the real app on copied data. |
+| "No subagent is available, so I'll just review my own code and call it a review." | Same-model review shares the builder's blind spots. Decline review mode or label the report `same-model desk review, no fresh eyes`. |
+| "The reviewer flagged a `blocks close` bug; I'll copy it straight to the report." | Reviewer findings are unverified claims until probed against real files/lines. Unreproduced claims demote to `nit` (`reviewer claim, not reproduced`). |
+| "The feature passed its `Check When Done`, so `## Definition of Done` is redundant." | `Check When Done` tests *this feature*; `Definition of Done` enforces the project's standing bar and is checked mechanically by `verify-gate.py`. |
+
+## Red Flags
+
+- Running `verify` against live production data instead of a copy/re-seed.
+- Mixing lens reviewers into one prompt or letting reviewers edit files.
+- Shipping a `review` file missing `## Definition of Done` answers, missing `debug-log.md` hooks for `blocks close` items, or skipping `security-scan.py` on auth/PII/money diffs.
+
+## Verification
+
+- [ ] Mode (`verify`, `review`, `security`, or `both`) was named explicitly by the user (never guessed).
+- [ ] Every `verify` verdict quotes an executed command and observed output; UI features checked at all reference breakpoints.
+- [ ] `review` fanned out lenses on a distinct model, verified every `blocks close` claim with a probe, added `debug-log.md` hooks, and answered every `## Definition of Done` item.
+- [ ] `security` ran `scripts/security-scan.py` (with `<REDACTED>` output) and recorded STRIDE evidence or `n/a (<reason>)` in `docs/CHECK.md`.
+
 ## Portability
 
 Any Agent Skills client on macOS, Linux, Windows. `git` is the only required CLI — **on projects that have it**. A project with no repository is a first-class case, not an error: review mode falls back to a whole-file review (step 1 names the limitation in the report), and verify mode never needed git, because it runs the real app. A skill that silently assumes git produces either a collapsed error or an invented diff on the projects that lack it; the fallbacks above are named so neither happens. Other shell snippets are POSIX reference; use your agent's cross platform file, process, and browser tools. No subagent support produces a desk review, read only, with the same-model limitation named in the report (step 2 names the two options); it is never an unmarked inline review by the main thread.

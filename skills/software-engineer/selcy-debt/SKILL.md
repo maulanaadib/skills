@@ -211,6 +211,28 @@ Keep it short. The row is the artifact; the report is a handoff.
 - **Never records a finding without evidence.** If you cannot say how you know, it is not a finding yet.
 - **Never decides silently whether the current feature still ships.** When it is not clear, ask.
 
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "This pre-existing bug is a 2-line fix — I'll just patch it right now." | Fixing out-of-scope bugs inside another feature's chat breaks isolation and test scoping. Record the debt row and fix it in its owning scope. |
+| "The bug is fixed now, so I'll delete its row from `context/debt.md` to keep it tidy." | Deleting rows destroys the audit trail and breaks references. Resolve in place (`status: resolved` + proof). |
+| "I'm pretty sure there's a race condition here, I'll log a BUG row without checking." | Every debt row requires observed evidence (file, command, or failure output). Unverified suspicion is not a finding yet. |
+| "This bug was introduced by my current diff, I'll log it in `debt.md` for later." | Bugs your active change introduced belong to `/selcy-debug` now, never deferred into `debt.md`. |
+
+## Red Flags
+
+- Editing application code, specs, or standards inside `/selcy-debt`.
+- Creating or mutating `context/debt.md` unprompted during an unrelated chat (violates explicit-invocation guard).
+- Leaving `status: open` rows unprobed during `triage` (produces phantom bugs for `/selcy-check review`).
+
+## Verification
+
+- [ ] Mode (`record`, `list`, `<module>`, `shortcuts`, `resolve`, `triage`, or postmortem) executed without touching application code.
+- [ ] Every recorded row has an owner (`NN-name`, `foundation`, or `unowned`), concrete observed evidence, and a valid status (never deleted/renumbered).
+- [ ] `triage` re-probed open rows' evidence and routed any `unowned` items.
+- [ ] Handoff names the exact follow-up command (`/selcy-debug` or `/selcy-implement`) and whether `context/debt.md` was created or updated.
+
 ## Portability
 
 Any Agent Skills client on macOS, Linux, Windows. No interactive question picker → ask Step 4's question as plain text with the same options. Shell snippets are POSIX reference; use your agent's cross platform file tools for every file action.

@@ -66,6 +66,8 @@ _`context/feature-specs/` — exists — `/selcy-sdd`_
 _`context/debt.md` — will appear when used — `/selcy-debt`_
 _`context/.reviews/` — will appear when used — `/selcy-check review`_
 _`context/debug-log.md` — will appear when used — `/selcy-debug`_
+_`context/glossary.md` — will appear when used — `/selcy-sdd` / `/selcy-grill`_
+_`context/status/` — will appear when used — `/selcy-implement` / `/selcy-sync` (team mode)_
 _`docs/prd.md` — exists — engineer (sdd input, outside bundle — status: archived)_
 
 One line per bundle file: path, status (`exists` or `will appear when used`),

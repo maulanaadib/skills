@@ -328,6 +328,28 @@ Keep it short. It is a handoff, not a summary of the project.
 - Never picks the commit branch without asking, when the spec left the branch open. When the spec names it, commit to it — the engineer settled that at planning time.
 - Never renumbers or rewrites the feature list; that is `/selcy-sdd`'s.
 
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "This default/rate/permission is obvious — just wiring, no need to gate." | Rationalizing ungrounded values as wiring is how builders invent business rules mid-build. Run the mechanical Step 2 enumeration every time. |
+| "I remember how this library's v4 API works; no need to check lockfile/types." | Version drift causes silent runtime bugs. Check the installed package's `.d.ts`/source or versioned docs first ([references/source-verification.md](references/source-verification.md)). |
+| "I found a quick bug in another feature while here — I'll fix it too." | Cross-feature edits pollute diffs and break isolation. Record it in `/selcy-debt` and finish only this spec. |
+| "Tests fail on an edge case, I'll tweak the spec or standards file to match." | Standards and specs are contracts. Stop and route a wrong spec to `/selcy-sdd specs` or `/selcy-grill`, never edit `context/` to force green. |
+
+## Red Flags
+
+- Exiting cleanly with an implementation plan/analysis instead of working code and a real observed run.
+- Skipping `Check When Done` commands or committing with red tests, failing lint/typecheck, or uncommitted `context/` edits.
+- Committing directly to `main` when the bundle chose milestone integration branches (`milestone/<slug>` + `feat/<NN>`).
+
+## Verification
+
+- [ ] Step 1 internal-consistency check and Step 2 mechanical input-coverage gate passed (zero ungrounded invented values).
+- [ ] Non-trivial third-party APIs verified against installed versions/types; `context/debt.md` checked for touched modules.
+- [ ] Every `## Check When Done` item, lint, typecheck, and required test suite passed on a real run; anti-slop grep ran.
+- [ ] `context/progress-tracker.md` updated (with ISO timestamp), feature committed on the spec-named branch, and tagged `feat-<NN>`.
+
 ## Portability
 
 Any Agent Skills client on macOS, Linux, Windows. `git` is the only required CLI. Other shell snippets are POSIX reference, not literal scripts: use your agent's cross platform file, process, and test tools. Builds inline on the main thread; the only subagents are read only scouts for exploring a large codebase, on the cheapest model. No interactive question picker → ask every panel as plain text with the same options and the same `(recommended)` marker.

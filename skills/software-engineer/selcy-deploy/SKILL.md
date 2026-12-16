@@ -366,6 +366,28 @@ Cross-reference `context/architecture-context.md` when its env var table changes
 - Never treats a failed preflight as a warning. A fail is a stop.
 - Never rolls back automatically. It prepares the rollback plan — the previous tag retained, the migration's down script, the feature kill switch — and the engineer runs it. An automated rollback is a second outage waiting for its own bug, and the same rule that forbids retrying a failed build forbids reversing a failed deploy on the worker's own judgment.
 
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "`applicationStatus: done` or tunnel `healthy` came back, so production is live." | Control-plane status proves neither DNS routing nor runtime `PORT` binding. Probe the actual URL (or Traefik `Host:` header) end to end. |
+| "The build passed locally with `.env.local`, so CI/Cloudflare Pages will work too." | `.env.local` never exists in CI. Always verify an explicit target-env build and full secret inventory. |
+| "This deploy failed, let me automatically roll back to the previous release." | Automated rollback can trigger a second outage (especially after schema migrations). Prepare the rollback plan; the engineer executes it. |
+| "Only one preflight item failed, we can ship and fix it after." | Every preflight rule paid for a real outage. Stop, log the failure in `context/debt.md`, and fix before deploying. |
+
+## Red Flags
+
+- Deploying or mutating hosting/DNS/tunnel configs unprompted during normal feature work (violates explicit-invocation guard).
+- Writing raw secret values into `docs/DEPLOY.md`, handoff zips, or chat output instead of secret names + dashboard locations.
+- Overwriting an existing `.github/workflows/ci.yml` or `.github/CODEOWNERS` without `--force` and engineer approval.
+
+## Verification
+
+- [ ] Target mode resolved cleanly (real deploy target vs explicit `local-only` one-line stop); `/selcy-check security` and `## Production Readiness Targets` checked.
+- [ ] Every preflight check reported pass/fail or `n/a (<condition>)` with observed probe evidence; any failure recorded in `context/debt.md`.
+- [ ] Rollback plan verified (retained previous tag, migration down script or forward-fix plan, feature kill switch tested OFF if applicable).
+- [ ] `docs/DEPLOY.md` updated with commit/tag version and secret *names* only; if `/selcy-deploy ci` ran, `.github/workflows/ci.yml` and portable gate scripts generated cleanly.
+
 ## Portability
 
 Any Agent Skills client on macOS, Linux, Windows. `git` and (optionally) the platform CLIs (`wrangler`, `supabase`) are the tools; shell snippets are POSIX reference. The knowledge base is stack-specific (Dokploy + Cloudflare + Supabase + Vite) — on a different stack, the preflight sequence still applies, and the knowledge base should be extended with that stack's paid-for facts as the team learns them.

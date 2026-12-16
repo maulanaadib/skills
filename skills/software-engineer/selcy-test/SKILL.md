@@ -233,6 +233,28 @@ and say why in the report, because a removed placebo is a found bug, not a lost 
 - Never rewrites `testing-standards.md` to match what it happened to write.
 - Never asks a scope question; the scope comes from the repo — uncommitted changes, else the feature's committed range — or, on a project with no git, from Window 3's filesystem scope.
 
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "I'll ask the engineer which files to test so I don't miss anything." | Scope comes mechanically from git (Window 1 uncommitted → Window 2 committed range) or Window 3 filesystem mtime — never ask a scope question. |
+| "A test failed because of a bug in app code — I'll fix the app code quickly so the suite is green." | Fixing application code inside `/selcy-test` hides defects and violates read-only separation. Report red tests and route to `/selcy-debug`. |
+| "I wrote a mock that returns the expected value, so the test passes!" | A test that cannot fail when the real behavior breaks is a placebo. Probe every new test/isolation guard by breaking the property under test. |
+| "I'll test the UI helpers first and add auth/money tests later." | `testing-standards.md` prioritizes money, auth, permissions, and invariants first — never deferred. |
+
+## Red Flags
+
+- Editing application source files or relaxing `testing-standards.md` to make tests pass.
+- Writing snapshot/mock-heavy tests that assert implementation details instead of observable spec contracts.
+- Letting local `.env.local` leak into test runs instead of explicit test env values.
+
+## Verification
+
+- [ ] Scope resolved mechanically (Window 1/2 via git or Window 3 disk fallback named plainly in report).
+- [ ] Priority surfaces from `testing-standards.md` (money, auth, permissions, invariants) covered first.
+- [ ] Every new test verified to fail without the behavior (or against a broken invariant) and pass with it.
+- [ ] Application code left untouched; any failing product behavior reported for `/selcy-debug` or `/selcy-debt`.
+
 ## Portability
 
 Any Agent Skills client on macOS, Linux, Windows. `git` is the only required CLI, identical everywhere — **where the project has it**. A project with no repository gets Window 3, the filesystem scope (Step 2), which is a real mode with a named weakness, not an error and not a silently widened net. Other shell snippets are POSIX reference, not literal scripts: use your agent's cross platform file tools and apply branching logic yourself. No interactive picker → ask any multiple choice question as plain text with the same options.

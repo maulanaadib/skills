@@ -36,6 +36,7 @@ For each feature the tracker lists:
 - **Completed** → verify the evidence exists: the code, the tests, the commit. If the repo shows the work but the tracker does not say Completed, correct the row. If the tracker says Completed but the repo shows no evidence, flag it; do not silently revert it, because the engineer may know something the repo does not show.
 - **In Progress** → verify the work is partway. If the repo shows it finished, propose marking it Completed and running `/selcy-check` to confirm.
 - **Next Up** → verify nothing in the repo already built it. If something did, flag it: either the feature was built without a spec, or the tracker is behind.
+- **Team mode (`context/status/*.md`):** on multi-developer repos using per-feature drop-in status files to avoid merge conflicts ([references/team-mode.md](references/team-mode.md)), roll completed drop-ins into `progress-tracker.md` and preserve every teammate's `In Progress` owner/branch row.
 
 Surgical edits only. Correct a cell, never rewrite the file. Flag unexpected state instead of clobbering it.
 
@@ -157,6 +158,27 @@ Keep it short. It is a report, not an audit document.
 - Never edits a spec whose feature is In Progress.
 - Never changes the feature list.
 - Never clobbers unexpected state; it flags it.
+
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "This spec drifted from `security-standards.md` by one line — I'll update the spec right now." | Rewriting a feature spec can hide a new owed decision. Report the drift and route to `/selcy-sdd specs <feature>`. |
+| "`## Context Bundle State` exists, so the manifest must be accurate." | Presence does not prove accuracy. Verify every `exists` and `will appear when used` path against disk. |
+| "I'll quickly resolve this `progress-tracker.md` merge conflict by accepting ours." | Dropping a teammate's branch rows destroys shared state. Follow [references/team-mode.md](references/team-mode.md) union rules. |
+
+## Red Flags
+
+- Rewriting a stale feature spec, editing an `In Progress` spec, or clobbering hand-curated prose inside `context/`.
+- Reporting pattern-grep matches as drift without reading the matched passage to rule out comments or examples.
+- Silently fixing a missing required tracker section instead of flagging it.
+
+## Verification
+
+- [ ] Required tracker sections checked in canonical order and every `## Context Bundle State` entry verified against disk (and `context/status/*.md` rolled up in team mode).
+- [ ] `_stale:` markers and mechanical standards-to-spec / tracker-to-spec drift checks ran and verified by reading matched regions.
+- [ ] Zero feature specs rewritten, zero `In Progress` specs touched, zero curated prose clobbered.
+- [ ] Short report lists exact cells reconciled, every drifted spec with its `/selcy-sdd specs <feature>` command, and items flagged untouched.
 
 ## Portability
 

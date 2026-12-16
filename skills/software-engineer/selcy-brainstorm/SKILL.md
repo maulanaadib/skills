@@ -138,6 +138,26 @@ If `docs/prd.md` already exists from an earlier brainstorm, read it first and sa
 - **Never turns a vague answer into a PRD line.** A line the engineer did not actually say is a feature the build will invent.
 - **Never runs when a `context/` bundle exists.** Past this door, the bundle is the source of truth, and a brainstorm that ignores it is the agent authoring the product again.
 
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "The idea is clear enough now — I'll go ahead and create `context/` and feature specs." | Authoring `context/` belongs strictly to `/selcy-sdd`. Brainstorm writes only `docs/prd.md`. |
+| "The user sounded unsure about a feature, so I'll add it as a nice-to-have MVP requirement." | Turning vague remarks into PRD lines creates features the engineer never approved. Clarify or list under explicit non-goals. |
+| "This looks like a small app, so I'll invoke `/selcy-sdd lite` automatically." | Tier selection and opening `/selcy-sdd` are always the engineer's explicit choice. Recommend with evidence and stop. |
+
+## Red Flags
+
+- Writing or editing any file under `context/` or numbering feature specs inside `/selcy-brainstorm`.
+- Overwriting an existing `docs/prd.md` without reading it first and asking permission.
+- Leaving `Non-Goals` empty or skipping the plain-language confirmation of problem, audience, and MVP boundary.
+
+## Verification
+
+- [ ] No `context/` bundle already exists (otherwise stopped and routed to `/selcy-sdd change` or `/selcy-grill`).
+- [ ] `docs/prd.md` clearly states problem, target audience, MVP boundary, and explicit non-goals confirmed by the user.
+- [ ] Zero files created under `context/`; exact next-step command (`/selcy-sdd` vs `/selcy-sdd lite`) recommended without auto-invoking it.
+
 ## Portability
 
 Any Agent Skills client on macOS, Linux, Windows. Shell snippets are POSIX reference. No interactive question picker → ask every round as plain conversation and let the engineer answer in their own words; that is the mode this skill runs in anyway.

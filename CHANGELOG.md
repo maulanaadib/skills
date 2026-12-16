@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to the SELCy Agent Skills catalog are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
+
+## [2.0.0] - 2026-12-16
+
+### Added
+- **Multi-runner orchestrator adapter (`scripts/runner.py`, `references/runners.md`):** decoupled `selcy-orchestrator` from `opencode`-only execution; supports `opencode` (live-verified NDJSON + resume), `claude` (live-verified JSON + cost), `agy` (live-verified JSON + resume), plus `codex` and `gemini` adapters.
+- **Milestone integration branch & PR workflow (`scripts/milestone-git.py`, `references/milestone-workflow.md`):** mechanical `start`, `feature-worktree`, gate-verified `merge-feature` (auto-aborts cleanly on conflict), and `finish` (renders PR body with spec goals, tags, review findings, DoD ratio, open debt, and human review checklist; supports local-only tags or `gh pr create`; never auto-merges to `main`).
+- **Mechanical gate enforcement (`scripts/verify-gate.py`):** deterministic filesystem and git gates for `bootstrap`, `pre-build`, and `post-build` (manifest vs disk, `_stale:` markers, `## Models`, pre-build design gate, hallucinated commit detection, `context/` contract forgery detection, `--expected-branch`, `docs/CHECK.md` compliance, and standing **Definition of Done** verification).
+- **Lens-based code review (`selcy-check/references/review-personas.md`):** fresh-context reviewer fan-out across Standards, Spec, Security, and Tests lenses with standing Definition of Done checklist in `testing-standards.md`.
+- **Deterministic security scan & 1-page threat model (`/selcy-check security`):** zero-dependency `scripts/security-scan.py` (redacted secret scanner, tracked `.env` detection, ecosystem audit wrappers, `--write-check-md`) and `references/threat-model.md` (STRIDE table for auth/PII/payments).
+- **CI workflow generator (`/selcy-deploy ci`):** `scripts/generate-ci.py` auto-detects stack commands, writes `.github/workflows/ci.yml` + optional `.github/CODEOWNERS`, and bundles portable stdlib copies of `verify-gate.py` and `security-scan.py` inside the target repository.
+- **Production readiness checklists (`selcy-sdd/references/production-readiness.md`):** observability + SLO linkage, performance budgets, WCAG 2.1 AA baseline, expand/contract DB migrations, and tested-OFF feature flags wired into `context/` templates.
+- **Source-driven API verification (`selcy-implement/references/source-verification.md`):** requires checking lockfile versions and local types or versioned docs before calling third-party APIs.
+- **Team mode tracker & shared glossary (`selcy-sync/references/team-mode.md`, `selcy-sdd/templates/glossary.md`):** owner/branch claims, zero-conflict `context/status/*.md` drop-in files, merge-conflict union rules, optional one-way issue mirroring, domain glossary, and `wait-what` plain-language reset in `selcy-grill`.
+- **Explicit static HTML design fallback (`selcy-design/references/static-html-fallback.md`):** engineer-approved degraded prototype mode when Open Design MCP is unavailable, preserving tokens, anti-slop gates, and PNG screenshots transparently.
+- **Round 3 A/B benchmark protocol (`docs/benchmark-round3.md`, `tools/benchmark_collect.py`):** pre-registered comparative evaluation protocol and deterministic metrics collector.
+- **CI quality suite:** `tools/lint_skills.py` (500-line budget, strict YAML, link/anchor resolution, portability, anti-drift), `tools/eval_triggers.py` + `tools/trigger_cases.json` (42/42 Tier-2 trigger accuracy, collision detection), and `tools/test_scripts.py` (14 unit tests).
+- **Distribution & governance:** `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/adoption-guide.md`, `plugin.json`, and `.claude-plugin/plugin.json`.
+
+### Changed
+- Split oversized `SKILL.md` files using progressive disclosure: `selcy-design` (1,260 → ~170 lines, 100% English), `selcy-orchestrator` (950 → ~208 lines), and `selcy-orchestrator-ops` (498 → 132 lines). All 14 skills stay well below 500 lines.
+- Added `Common Rationalizations`, `Red Flags`, and `Verification` sections uniformly across all 14 skills.
+- Upgraded `selcy-debug` Step 1 with the tight feedback-loop ladder and mandatory `<REDACTED>` secret redaction; added `metadata.invocation: explicit-preferred` guards to `selcy-deploy` and `selcy-debt`.
+- Removed retired `pen.dev` backend references, hardcoded machine-specific home and Chromium revision paths, and mixed-language prose; standardized `scripts/link-skills.{mjs,ps1,sh}` with `--force`/`-Force`.
+
+## [1.0.0] - 2026-12-01
+
+### Added
+- Initial 14-skill SELCy suite (`skills/software-engineer/` and `skills/orchestrator/`), `context/` SDD bundle templates, Open Design workflow, and `validate_skills.py` + `check_refs.py`.

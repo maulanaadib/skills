@@ -31,17 +31,18 @@ The visual-contract half of a UI feature. `/selcy-sdd` writes the spec; this ski
 
 Every check below reports what was inspected, what was observed on disk or in the MCP session, and the resulting decision. "Assumed available" is an unrun check.
 
-### 1. Backend Gate — Open Design MCP Only
+### 1. Backend Gate — Open Design MCP (Primary) or Explicit Static HTML Fallback
 
-This skill uses one backend engine: **Open Design via MCP** — either on a Windows/desktop MCP host (**Backend B**, `open-design-windows`) or a Linux/macOS daemon with MCP connected (**Backend C**, `open-design`). Read [references/open-design-backend.md](references/open-design-backend.md) for the full MCP protocol and [references/open-design-known-gotchas.md](references/open-design-known-gotchas.md) when troubleshooting runs.
+This skill's primary backend is **Open Design via MCP** — either on a Windows/desktop MCP host (**Backend B**, `open-design-windows`) or a Linux/macOS daemon with MCP connected (**Backend C**, `open-design`). Read [references/open-design-backend.md](references/open-design-backend.md) for the full MCP protocol and [references/open-design-known-gotchas.md](references/open-design-known-gotchas.md) when troubleshooting runs. For environments without Open Design MCP, an explicit engineer-approved **Static HTML Prototype fallback** (`static-html-fallback`) is supported via [references/static-html-fallback.md](references/static-html-fallback.md).
 
 1. **If `design backend:` is already in `context/ui-context.md`:**
    - Value is `open-design` or `open-design-windows` → verify `mcp__open_design__list_projects` responds, then use it verbatim.
+   - Value is `static-html-fallback` → follow [references/static-html-fallback.md](references/static-html-fallback.md) and label every `design/NN-*.md` with `design backend: static-html-fallback`.
    - Value is `pen` or `pen.dev` (retired Backend A) → **stop and re-ask**. Tell the engineer `pen.dev` is retired, run detection below, ask for confirmation, and update the line via `/selcy-sync` (never silently swap).
 2. **If `design backend:` is not yet recorded:** detect the OS (`Linux`, `macOS`, or `Windows` including `MINGW*`/`MSYS*`) and test whether `mcp__open_design__list_projects` responds:
    - Linux / macOS + MCP responds → propose `open-design` (`(recommended)`).
    - Windows + MCP responds → propose `open-design-windows` (`(recommended)`).
-   - MCP missing or unresponsive on any OS → **hard stop**. Tell the engineer to start or install Open Design MCP (see `Step C0` in [references/open-design-backend.md](references/open-design-backend.md) for the port `7456` proxy check on Windows). Never fabricate `design/NN-*.md` without a live backend: downstream skills would read a fake note as a verified visual contract.
+   - MCP missing or unresponsive on any OS → **stop and present three explicit options** (never degrade silently): (a) start or install Open Design MCP (see `Step C0` in [references/open-design-backend.md](references/open-design-backend.md) for the port `7456` proxy check on Windows), (b) opt into **`static-html-fallback`** ([references/static-html-fallback.md](references/static-html-fallback.md)) so self-contained token-bound HTML prototypes and PNG screenshots are still produced with full gates, or (c) choose **`DECLINED`** mode below. Never silently fabricate `design/NN-*.md` pretending Open Design ran.
    Ask once per project, then record `design backend: <value>` in `context/ui-context.md`.
 
 **`DECLINED` mode (engineer explicitly skips design on an available backend):** allowed only when the engineer chooses it intentionally. Write `design/NN-<slug>.md` titled `DECLINED — design skipped, no frame to compare against` stating who declined, when, and why; leave artifact and quality-bar fields empty (never fill template boilerplate claiming gates ran); and surface plainly in the handoff that `/selcy-check review` will have **no reference frame** for render verification on this feature.
@@ -133,7 +134,7 @@ Delivery is never automatic — end every run with an explicit handoff message:
 
 | Excuse | Reality |
 | --- | --- |
-| "Open Design MCP is down, so I'll hand-write `-ref.html` and `design/NN-*.md` myself." | Hand-written HTML bypasses the Open Design pipeline and creates a counterfeit visual contract that `/selcy-implement` and `/selcy-check` trust blindly. Stop and fix the MCP connection. |
+| "Open Design MCP is down, so I'll silently hand-write `-ref.html` and pretend Open Design ran." | Silent substitution creates a counterfeit visual contract that `/selcy-implement` and `/selcy-check` misread. Stop and ask the engineer to either fix MCP or explicitly ratify `design backend: static-html-fallback` ([references/static-html-fallback.md](references/static-html-fallback.md)). |
 | "`start_run` is taking 8 minutes with unchanged file mtime; it must be hung, so I'll `cancel_run`." | Open Design runs take 5–30 minutes while the inner agent builds layout/CSS. Check `events.jsonl` growth and keep polling every 30–60s. |
 | "There's just one `alert()` in the generated HTML; I'll patch the file directly with `Edit`." | Never hand-edit Open Design artifacts. Enforce fixes via a follow-up `start_run` naming the exact violation so the Open Design project state stays authoritative. |
 | "I'll count `../../` by hand or hardcode a Playwright Chromium build number for the screenshot." | Directory depth and Playwright revisions change across hosts and updates. Always use `scripts/link-design-artifact.py`. |
@@ -153,7 +154,7 @@ Delivery is never automatic — end every run with an explicit handoff message:
 
 Confirm before closing the chat:
 
-- [ ] `context/ui-context.md` records `design backend:` (`open-design` or `open-design-windows`) and `open-design project id:`.
+- [ ] `context/ui-context.md` records `design backend:` (`open-design`, `open-design-windows`, or engineer-approved `static-html-fallback`) and `open-design project id:` (when using Open Design MCP).
 - [ ] Every screen in `## Design Reference` (including requested `390px` / `820px` breakpoints) succeeded in Open Design MCP under the single `projectId`.
 - [ ] Reference Gate and Post-Run Anti-Slop Gate both ran on the generated HTML via `get_artifact`, with any residual items disclosed.
 - [ ] `design/NN-<slug>-ref.html` and `design/NN-<slug>.png` exist via `scripts/link-design-artifact.py`, and `design/<project>-ref.html` is updated.

@@ -28,7 +28,7 @@ Read the following files in order before implementing or making any architectura
 
 Update `context/progress-tracker.md` after each meaningful implementation change. The feature spec's `## Progress Tracker` section names the exact fields to touch.
 
-`context/debt.md`, `context/.reviews/`, and `context/debug-log.md` are bundle files that do not exist until the loop first needs them: `debt.md` is written by `/selcy-debt`, `.reviews/` by `/selcy-check review`, `debug-log.md` by `/selcy-debug`. All three are listed ahead of time in the tracker's `## Context Bundle State` section. A `context/.reviews/<feature>.md` there means a review round already ran on that feature — read it before re-reviewing. A `context/debug-log.md` entry means a bug on this codebase was already investigated and its rejected hypotheses recorded — read it before re-probing the same symptom.
+`context/debt.md`, `context/.reviews/`, `context/debug-log.md`, `context/glossary.md`, and (in multi-developer team mode) `context/status/` are bundle files that do not exist until the loop first needs them: `debt.md` is written by `/selcy-debt`, `.reviews/` by `/selcy-check review`, `debug-log.md` by `/selcy-debug`, `glossary.md` when shared domain terms must be pinned down across chats, and `status/` when parallel developers record per-feature status without tracker merge conflicts. All of them are listed ahead of time in the tracker's `## Context Bundle State` section. A `context/.reviews/<feature>.md` there means a review round already ran on that feature — read it before re-reviewing. A `context/debug-log.md` entry means a bug on this codebase was already investigated and its rejected hypotheses recorded — read it before re-probing the same symptom.
 
 ## Working In One Feature Per Chat
 

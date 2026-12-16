@@ -14,6 +14,14 @@ It exists because `/scope` and `/architect` are deliberately one decision at a t
 
 It is the greenfield door. On a codebase that already exists, the door is `/selcy-audit`, which reads the code and writes the same bundle from it. On a decision that is still open later in the project, the interview is available on its own as `/selcy-grill`. On a deliberate change to a project that already has a bundle, the door is `change` mode, below.
 
+## When NOT to run `/selcy-sdd`
+
+- **One-file fix, typo, or throwaway spike:** edit directly — do not seed a `context/` bundle for disposable work.
+- **Urgent bug or production hotfix:** run `/selcy-debug` directly.
+- **Single open architectural/product question:** run `/selcy-grill`.
+- **Small greenfield script or 2–3 feature MVP:** prefer `/selcy-sdd lite` (engineer chooses; never auto-inferred).
+- **Existing codebase with no `context/` bundle:** run `/selcy-audit` first instead of interviewing over real code.
+
 ## The design question the interview must ask
 
 A product with a user-facing surface has a **build order** question that only the engineer can settle: does the project design its screens in Open Design before building them, or does it build directly from the spec's written description?
@@ -349,3 +357,25 @@ Report, in plain language:
 - The exact next step: a new chat running `/selcy-implement <NN>`.
 
 Then run `/selcy-sync` or tell the engineer to, because a change that touched a standards file may have made other specs stale, and that is what catches it.
+
+## Common Rationalizations
+
+| Excuse | Reality |
+| --- | --- |
+| "The user's prompt is detailed enough — I'll skip the interview and generate `context/` right away." | Skipping frontier rounds silently invents auth, money, error-handling, and branching rules that surface as expensive rework during builds. |
+| "This looks small, so I'll auto-pick `/selcy-sdd lite` without asking." | Tier selection is always the engineer's choice, never silently inferred. |
+| "I'll overwrite the existing root `AGENTS.md` with the generated template." | Never clobber a human-authored `AGENTS.md` without the generated marker and explicit approval. |
+| "I'll leave branch strategy and `Check When Done` commands vague so the builder can decide." | Vague checks cannot fail and unsettled branch rules block unattended orchestrator runs. Pin both at planning time. |
+
+## Red Flags
+
+- Generating `context/` files before the confirmation round approves the full design tree.
+- Writing `## Check When Done` items as opinions ("code is clean") instead of runnable terminal commands.
+- Renumbering existing feature specs in `change` mode or writing application code inside `/selcy-sdd`.
+
+## Verification
+
+- [ ] All required frontier stages resolved with the engineer (zero silently invented stack, auth, env var, or branch rules).
+- [ ] Generated `context/` files match every manifest entry in `progress-tracker.md` (`## Context Bundle State`), and root `AGENTS.md` carries the generated marker.
+- [ ] Every feature spec's `## Check When Done` agrees with `testing-standards.md` and `architecture-context.md` (including `## Production Readiness Targets`).
+- [ ] `verify-gate.py "<project-dir>" --mode bootstrap` passes on the generated bundle.
