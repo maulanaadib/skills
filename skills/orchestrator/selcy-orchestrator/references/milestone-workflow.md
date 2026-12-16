@@ -31,17 +31,27 @@ python3 <skill-dir>/scripts/milestone-git.py feature-worktree \
 
 Delegate `@selcy-implement 01` via [runner.py](../scripts/runner.py) inside the returned `worktree` path.
 
-### 3. Gate-checked fan-in merge into the milestone branch (Phase B3)
+### 3. Fast gate-checked fan-in merge into the milestone branch (Phase B3)
 
-After independent `@selcy-check review 01` and `@selcy-test 01` pass:
+After `@selcy-implement 01` finishes and the project test suite is green, merge the feature branch into `milestone/<slug>` with **fast 0-token mechanical gates** (`--defer-review` defers the LLM 4-lens + standing DoD review to Step 3b while still mechanically enforcing tracker `Completed`, clean working tree, `feat-01` tag, expected branch, `docs/CHECK.md`, and zero `context/` forgery):
 
 ```bash
 python3 <skill-dir>/scripts/milestone-git.py merge-feature \
   --project-dir "<project-dir>" --milestone m1-auth \
-  --feature 01 --branch feat/01-login --worktree "../wt-01"
+  --feature 01 --branch feat/01-login --worktree "../wt-01" --defer-review
 ```
 
-`merge-feature` runs [verify-gate.py](../scripts/verify-gate.py) (`--mode post-build --expected-branch feat/01-login`) **before** merging with `--no-ff`. If the gate fails, it refuses to merge. If git hits a merge conflict, it aborts the merge cleanly and returns `"conflict": true` with the colliding file list — the orchestrator immediately blocks via `B4` and never resolves conflicts silently.
+*(Omit `--defer-review` only if you intentionally want a full distinct-model `@selcy-check review 01` before merging this individual high-risk feature.)*
+
+`merge-feature` runs [verify-gate.py](../scripts/verify-gate.py) (`--mode post-build --expected-branch feat/01-login --review-scope defer`) **before** merging with `--no-ff`. If the gate fails, it refuses to merge. If git hits a merge conflict, it aborts the merge cleanly and returns `"conflict": true` with the colliding file list — the orchestrator immediately blocks via `B4` and never resolves conflicts silently.
+
+### 3b. Milestone quality gate (ONCE across the integrated milestone branch)
+
+Once all features in the milestone are merged onto `milestone/m1-auth`, run the three non-builder brakes **once** across the full integrated diff (`main..milestone/m1-auth`):
+
+1. **Independent tests (`<test-model>`):** run `@selcy-test` on `milestone/m1-auth` and commit any added test files.
+2. **Independent 4-lens + standing DoD review (`<review-model>` != `<build-model>`):** run `@selcy-check review milestone m1-auth`, writing `context/.reviews/milestone-m1-auth.md` (with ranked findings and every `## Definition of Done` item answered) and commit it. Fix any `blocks close` findings via `@selcy-debug` before finishing.
+3. **Deterministic security scan:** run `security-scan.py --write-check-md docs/CHECK.md` (and fill the STRIDE table when touching auth/PII/money).
 
 ### 4. Finish the milestone and stop for human review
 
@@ -51,10 +61,10 @@ python3 <skill-dir>/scripts/milestone-git.py finish \
   --project-dir "<project-dir>" --milestone m1-auth \
   --features 01,02,03 --base main --tag --open-pr
 
-# Local-only repo (no remote): verifies features, writes summary, tags milestone-m1-auth
+# Local-only repo (no remote): verifies features + milestone DoD, writes summary, tags milestone-m1-auth
 python3 <skill-dir>/scripts/milestone-git.py finish \
   --project-dir "<project-dir>" --milestone m1-auth \
   --features 01,02,03 --base main --tag
 ```
 
-The generated PR body includes every feature's spec goal, `feat-<NN>` tag, review finding counts (`B/S/N`), Definition of Done ratio, open debt rows, diffstat, and a human review checklist. The orchestrator reports the PR URL (or local branch + tag) to the engineer and **stops**; merging to `main` belongs to the human.
+`finish` runs `verify-gate.py --mode post-build --review-scope milestone --milestone m1-auth` for every listed feature — refusing to tag or open a PR if `context/.reviews/milestone-m1-auth.md` is missing or leaves any Definition of Done `- [ ]` item unanswered. The generated PR body includes every feature's spec goal, `feat-<NN>` tag, review finding counts (`B/S/N`), Definition of Done ratio, open debt rows, diffstat, and a human review checklist. The orchestrator reports the PR URL (or local branch + tag) to the engineer and **stops**; merging to `main` belongs to the human.

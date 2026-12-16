@@ -77,10 +77,22 @@ def is_clean(cwd: pathlib.Path) -> tuple[bool, list[str]]:
     return len(lines) == 0, lines
 
 
-def run_verify_gate(target_dir: pathlib.Path, nn: str, expected_branch: str | None = None) -> tuple[bool, dict]:
-    cmd = [sys.executable, str(VERIFY_GATE), str(target_dir), "--mode", "post-build", "--feature", nn]
+def run_verify_gate(
+    target_dir: pathlib.Path,
+    nn: str,
+    expected_branch: str | None = None,
+    review_scope: str = "feature",
+    milestone: str | None = None,
+) -> tuple[bool, dict]:
+    cmd = [
+        sys.executable, str(VERIFY_GATE), str(target_dir),
+        "--mode", "post-build", "--feature", nn,
+        "--review-scope", review_scope,
+    ]
     if expected_branch:
         cmd += ["--expected-branch", expected_branch]
+    if milestone:
+        cmd += ["--milestone", milestone]
     p = subprocess.run(
         cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120
     )
@@ -168,7 +180,10 @@ def cmd_merge_feature(a: argparse.Namespace) -> int:
 
     if not a.skip_gate:
         gate_dir = wt_path if wt_path and wt_path.is_dir() else cwd
-        gate_ok, gate_doc = run_verify_gate(gate_dir, nn, expected_branch=feat_branch if wt_path else None)
+        scope = "defer" if a.defer_review else "feature"
+        gate_ok, gate_doc = run_verify_gate(
+            gate_dir, nn, expected_branch=feat_branch if wt_path else None, review_scope=scope
+        )
         if not gate_ok:
             return emit({
                 "ok": False,
@@ -233,20 +248,27 @@ def read_spec_goal(cwd: pathlib.Path, nn: str) -> tuple[str, str]:
     return spec.stem, goal[:160]
 
 
-def read_review_summary(cwd: pathlib.Path, nn: str) -> tuple[str, str]:
+def read_review_summary(cwd: pathlib.Path, nn: str, milestone: str | None = None) -> tuple[str, str]:
     rev_dir = cwd / "context" / ".reviews"
     files = sorted(rev_dir.glob(f"{nn}*.md")) if rev_dir.is_dir() else []
+    via_milestone = False
+    if not files and rev_dir.is_dir() and milestone:
+        m_file = rev_dir / f"milestone-{milestone}.md"
+        if m_file.is_file():
+            files = [m_file]
+            via_milestone = True
     if not files:
         return "none", "n/a"
     blocks = should = nits = dod_done = dod_open = 0
     for f in files:
         t = f.read_text(encoding="utf-8", errors="replace")
-        blocks += len(re.findall(r"\bblocks close\b", t, re.I))
-        should += len(re.findall(r"\bshould fix\b", t, re.I))
+        blocks += len(re.findall(r"\bblocks[- ]close\b", t, re.I))
+        should += len(re.findall(r"\bshould[- ]fix\b", t, re.I))
         nits += len(re.findall(r"\bnit\b", t, re.I))
         dod_done += len(re.findall(r"^\s*[-*]\s*\[(?:x|X|n/a\b[^\]]*)\]", t, re.M))
         dod_open += len(re.findall(r"^\s*[-*]\s*\[\s\]", t, re.M))
-    findings = f"B:{blocks} S:{should} N:{nits}"
+    prefix = "milestone: " if via_milestone else ""
+    findings = f"{prefix}B:{blocks} S:{should} N:{nits}"
     dod = f"{dod_done}/{dod_done + dod_open}" if (dod_done + dod_open) else "n/a"
     return findings, dod
 
@@ -260,7 +282,7 @@ def build_pr_body(cwd: pathlib.Path, milestone: str, m_branch: str, base: str, f
         name, goal = read_spec_goal(cwd, nn)
         rc_tag, _, _ = git(cwd, "rev-parse", "--verify", f"refs/tags/feat-{nn}")
         tag = f"`feat-{nn}`" if rc_tag == 0 else "missing"
-        findings, dod = read_review_summary(cwd, nn)
+        findings, dod = read_review_summary(cwd, nn, milestone=milestone)
         rows.append(f"| `{name}` | {goal or '—'} | {tag} | {findings} | {dod} |")
 
     debt_path = cwd / "context" / "debt.md"
@@ -328,7 +350,9 @@ def cmd_finish(a: argparse.Namespace) -> int:
     gate_failures = []
     if not a.skip_gate and features:
         for nn in features:
-            ok_g, doc_g = run_verify_gate(cwd, nn, expected_branch=m_branch)
+            ok_g, doc_g = run_verify_gate(
+                cwd, nn, expected_branch=m_branch, review_scope="milestone", milestone=clean_slug
+            )
             if not ok_g:
                 gate_failures.append({"feature": nn, "errors": doc_g.get("errors", [])})
     if gate_failures:
@@ -434,6 +458,11 @@ def main() -> int:
     p_mg.add_argument("--feature", required=True)
     p_mg.add_argument("--branch", required=True)
     p_mg.add_argument("--worktree")
+    p_mg.add_argument(
+        "--defer-review",
+        action="store_true",
+        help="Run fast 0-token mechanical gates per feature and enforce DoD review once at milestone finish",
+    )
     p_mg.add_argument("--skip-gate", action="store_true")
     p_mg.set_defaults(func=cmd_merge_feature)
 

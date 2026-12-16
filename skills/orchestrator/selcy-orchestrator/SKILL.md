@@ -28,8 +28,8 @@ Every `opencode run` is titled with the project's **session prefix** (derived on
 | Stage | Session Title (`<prefix>` = project slug) | Resumed? | Why |
 | --- | --- | --- | --- |
 | **Build** | `<prefix>-<NN>-<slug>` | **Yes (`--session`)** | Preserves accumulated bundle reading and partial progress across crashes or debug rounds. Never fork `-r1` / `-build2` siblings. |
-| **Review** | `<prefix>-<NN>-<slug>-review` (or `<prefix>-w<N>-review` per wave) | **No, always new** | Fresh session on a **different model** than `build:` so the reviewer never inherits builder rationalizations. |
-| **Test** | `<prefix>-<NN>-<slug>-test` | **No, always new** | Separate session on `<test-model>` writing tests from `testing-standards.md` and the spec rather than builder assumptions. |
+| **Review** | `<prefix>-milestone-<slug>-review` (default in milestone mode) or `<prefix>-<NN>-<slug>-review` / `<prefix>-w<N>-review` | **No, always new** | Fresh session on a **different model** than `build:` so the reviewer never inherits builder rationalizations. |
+| **Test** | `<prefix>-milestone-<slug>-test` or `<prefix>-<NN>-<slug>-test` | **No, always new** | Separate session on `<test-model>` writing tests from `testing-standards.md` and the spec rather than builder assumptions. |
 | **Verify** | `<prefix>-<NN>-<slug>-verify` | **No, on-demand** | Spawned only when desk verification leaves a `Check When Done` item unproven; record its session ID on the card. |
 
 **The worker has zero memory between dispatcher ticks.** Persist everything the next tick needs before your turn ends:
@@ -132,24 +132,34 @@ Check **both** exit code and output text:
 
 ### B3. Independent Review, Independent Test, and Six-Point Verification
 
+**Review cadence (M8 optimization):** in **milestone mode** (recommended default for multi-feature runs), merge each feature into `milestone/<slug>` with fast 0-token mechanical gates (`milestone-git.py merge-feature --defer-review`, which enforces clean tree, tracker `Completed`, `feat-<NN>` tag, zero forged `context/` diffs, and passing builder tests), then run **one** distinct-model `@selcy-test`, **one** distinct-model 4-lens + standing DoD `@selcy-check review milestone <slug>`, and `security-scan.py` across the integrated milestone diff before `milestone-git.py finish` (which mechanically enforces `--review-scope milestone`). This avoids burning ~25% of total tokens on redundant per-feature LLM reviews while catching cross-feature bugs at full depth. In **single-feature or trunk mode**, run `B3a` + `B3b` per feature with `--review-scope feature`.
+
 1. **B3a — Review (new session, `<review-model>` != `<build-model>`):** read `review:` and `test:` from `## Models` in `context/progress-tracker.md` (if blank, ask once and block — never fall back to `<build-model>` silently).
    ```bash
+   # Milestone mode (recommended default, once before milestone-git.py finish):
+   cd "<project-dir>" && opencode run --title "<prefix>-milestone-<slug>-review" --model <review-model> --auto "@selcy-check review milestone <slug>"
+
+   # Single-feature / trunk mode:
    cd "<project-dir>" && opencode run --title "<prefix>-<NN>-<slug>-review" --model <review-model> --auto "@selcy-check review <NN>"
    ```
-   *(For multi-feature parallel waves, run one wave-batched `<prefix>-w<N>-review` after wave builds + tests drain; see [references/scheduling-and-waves.md](references/scheduling-and-waves.md).)* Record the review session ID on the card.
+   *(For multi-feature parallel waves in trunk mode, run one wave-batched `<prefix>-w<N>-review` after wave builds + tests drain; see [references/scheduling-and-waves.md](references/scheduling-and-waves.md).)* Record the review session ID on the card.
 2. **B3b — Test (new session, `<test-model>`):**
    ```bash
    cd "<project-dir>" && opencode run --title "<prefix>-<NN>-<slug>-test" --model <test-model> --auto "@selcy-test <NN>"
    ```
-   Record the test session ID on the card. Neither reviewer nor tester may edit implementation code.
+   *(In milestone mode, run one consolidated `<prefix>-milestone-<slug>-test` session across the milestone branch before `B3a` review, or per-feature for high-risk money/auth slices.)* Record the test session ID on the card. Neither reviewer nor tester may edit implementation code.
 3. **B3c — Mechanical + Six-Source Judgment:** run:
    ```bash
-   python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode post-build --feature <NN>
+   # Per-feature merge in milestone mode (0-token mechanical gate; DoD enforced at finish):
+   python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode post-build --feature <NN> --review-scope defer
+
+   # Milestone finish or per-feature trunk mode:
+   python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode post-build --feature <NN> --review-scope milestone --milestone <slug>
    ```
    Then verify all six sources agree:
    1. Every item in the spec's `## Check When Done` is proven (if any item was merely claimed without proof, delegate `opencode run --title "<prefix>-<NN>-<slug>-verify" --model <review-model> --auto "@selcy-check verify <NN>"`).
    2. Builder output addressed every item.
-   3. `context/.reviews/<NN>*.md` has zero `blocks close` findings (also scan closed features' `.reviews/` for recurring finding classes across 2+ features; report recurring patterns and name `@selcy-grill` without editing `context/`).
+   3. `context/.reviews/milestone-<slug>.md` (or `<NN>*.md` in per-feature mode) has zero `blocks close` findings (also scan prior `.reviews/` for recurring finding classes across 2+ features/milestones; report recurring patterns and name `@selcy-grill` without editing `context/`).
    4. `@selcy-test` suite is green.
    5. `verify-gate.py` confirmed feature `<NN>` is under `## Completed` in `context/progress-tracker.md`, working tree is clean, commit/tag exist, and no `context/` contract was forged.
    6. When `-ref.html` exists, `docs/CHECK.md` carries the design compliance note (documented deviations go into completion metadata; a missing note blocks via `B4`).
@@ -196,11 +206,11 @@ Features form a DAG scheduled in waves with git worktree fan-out (`../wt-<NN>`) 
 
 ## Verification
 
-Before calling `kanban_complete` on feature `<NN>`:
+Before calling `kanban_complete` on feature `<NN>` (or closing a milestone):
 
-- [ ] `verify-gate.py "<project-dir>" --mode post-build --feature <NN>` exits `0` (tracker `Completed`, clean git working tree, tag/commit verified, zero forged `context/` diffs, `docs/CHECK.md` present if designed, every `## Definition of Done` item answered in the feature's review file).
-- [ ] Single build session ID, distinct-model review session ID, and distinct-model test session ID are all recorded on the card.
-- [ ] `context/.reviews/<NN>*.md` shows zero `blocks close` items and `@selcy-test` exited green.
+- [ ] `verify-gate.py "<project-dir>" --mode post-build --feature <NN>` exits `0` (`--review-scope defer` allowed for intermediate milestone merges only; `milestone-git.py finish` enforces `--review-scope milestone` with every `## Definition of Done` item answered before the PR opens).
+- [ ] Single build session ID, distinct-model review session ID (per-milestone or per-feature), and distinct-model test session ID are all recorded on the card.
+- [ ] `context/.reviews/milestone-<slug>.md` (or `<NN>*.md`) shows zero `blocks close` items and `@selcy-test` exited green.
 - [ ] Completion reply sent on the active chat gateway with preview URL, dev credentials, touched routes, *"what you should see"* check, and proof depth.
 
 ## Portability

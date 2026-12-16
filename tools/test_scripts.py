@@ -495,6 +495,105 @@ class TestMilestoneGit(unittest.TestCase):
             mile_sha = git(repo, "rev-parse", "milestone/m1-auth").stdout.strip()
             self.assertNotEqual(main_sha, mile_sha)
 
+    def test_milestone_deferred_review_enforced_at_finish(self) -> None:
+        """M8 optimization: fast 0-token per-feature merges with DoD strictly enforced at milestone finish."""
+        with tempfile.TemporaryDirectory() as td:
+            base_dir = pathlib.Path(td)
+            repo = base_dir / "app"
+            repo.mkdir()
+            write_min_project(repo, dod_items=2)
+            (repo / "src").mkdir()
+            (repo / "src" / "app.txt").write_text("base\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "chore: initial app")
+
+            p_start = run_py(MILESTONE_GIT_PY, "start", "--project-dir", str(repo), "--milestone", "m1-kasdesk")
+            self.assertEqual(p_start.returncode, 0, p_start.stdout + p_start.stderr)
+
+            wt1 = base_dir / "wt-01"
+            p_wt = run_py(
+                MILESTONE_GIT_PY, "feature-worktree",
+                "--project-dir", str(repo), "--milestone", "m1-kasdesk",
+                "--feature", "01", "--slug", "auth", "--worktree-dir", str(wt1),
+            )
+            self.assertEqual(p_wt.returncode, 0, p_wt.stdout + p_wt.stderr)
+
+            # Complete feature 01 WITHOUT any per-feature review file
+            (wt1 / "src" / "auth.txt").write_text("auth ok\n", encoding="utf-8")
+            write_tracker(wt1, completed="- `01-auth` — done")
+            git(wt1, "add", "-A")
+            git(wt1, "commit", "-m", "feat(01): auth")
+            git(wt1, "tag", "feat-01")
+
+            # merge-feature WITH --defer-review succeeds (0-token mechanical gates still pass)
+            p_mg = run_py(
+                MILESTONE_GIT_PY, "merge-feature",
+                "--project-dir", str(repo), "--milestone", "m1-kasdesk",
+                "--feature", "01", "--branch", "feat/01-auth", "--worktree", str(wt1),
+                "--defer-review",
+            )
+            self.assertEqual(p_mg.returncode, 0, p_mg.stdout + p_mg.stderr)
+            self.assertTrue(json.loads(p_mg.stdout)["ok"])
+
+            # finish MUST FAIL while milestone review file is missing
+            p_fin_miss = run_py(
+                MILESTONE_GIT_PY, "finish",
+                "--project-dir", str(repo), "--milestone", "m1-kasdesk",
+                "--features", "01", "--base", "main", "--tag",
+            )
+            self.assertEqual(p_fin_miss.returncode, 1)
+            d_miss = json.loads(p_fin_miss.stdout)
+            self.assertTrue(d_miss["gate_failed"])
+
+            # finish MUST STILL FAIL if milestone review leaves any DoD item open
+            (repo / "context" / ".reviews").mkdir(parents=True, exist_ok=True)
+            (repo / "context" / ".reviews" / "milestone-m1-kasdesk.md").write_text(
+                "## Findings\n\n[Security] should-fix src/auth.txt:1 — harden cookie\n\n"
+                "## Definition of Done\n\n- [x] Standing item 1\n- [ ] Standing item 2\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                repo,
+                completed="- `01-auth` — done",
+                extra_manifest="_`context/.reviews/` — exists — `/selcy-check review`_",
+            )
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "docs(review): partial milestone DoD")
+            p_fin_open = run_py(
+                MILESTONE_GIT_PY, "finish",
+                "--project-dir", str(repo), "--milestone", "m1-kasdesk",
+                "--features", "01", "--base", "main", "--tag",
+            )
+            self.assertEqual(p_fin_open.returncode, 1)
+            self.assertTrue(json.loads(p_fin_open.stdout)["gate_failed"])
+
+            # Answer all DoD items in milestone-m1-kasdesk.md -> finish AND benchmark_collect succeed
+            (repo / "context" / ".reviews" / "milestone-m1-kasdesk.md").write_text(
+                "## Findings\n\n[Security] should-fix src/auth.txt:1 — harden cookie\n\n"
+                "## Definition of Done\n\n- [x] Standing item 1\n- [n/a: covered] Standing item 2\n",
+                encoding="utf-8",
+            )
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "docs(review): complete milestone DoD")
+
+            body_out = base_dir / "pr-m8.md"
+            p_fin_ok = run_py(
+                MILESTONE_GIT_PY, "finish",
+                "--project-dir", str(repo), "--milestone", "m1-kasdesk",
+                "--features", "01", "--base", "main", "--tag", "--body-file", str(body_out),
+            )
+            self.assertEqual(p_fin_ok.returncode, 0, p_fin_ok.stdout + p_fin_ok.stderr)
+            pr_md = body_out.read_text(encoding="utf-8")
+            self.assertIn("milestone: B:0 S:1 N:0", pr_md)
+            self.assertIn("2/2", pr_md)
+
+            p_bc = run_py(BENCHMARK_PY, str(repo), "--arm", "selcy")
+            self.assertEqual(p_bc.returncode, 0, p_bc.stdout + p_bc.stderr)
+            bc_doc = json.loads(p_bc.stdout)
+            self.assertEqual((bc_doc["gate_pass"], bc_doc["gate_total"]), (1, 1))
+            self.assertEqual(bc_doc["findings_by_severity"]["should fix"], 1)
+            self.assertEqual((bc_doc["dod_answered"], bc_doc["dod_unanswered"]), (2, 0))
+
 
 class TestSecurityScan(unittest.TestCase):
     def test_clean_repo_passes_and_ignores_example_files(self) -> None:

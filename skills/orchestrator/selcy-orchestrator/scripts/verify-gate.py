@@ -191,9 +191,20 @@ CHECKBOX_DONE_RE = re.compile(r"^\s*[-*]\s*\[(?:x|X|n/a\b[^\]]*)\]", re.MULTILIN
 
 
 def check_definition_of_done(
-    project_dir: pathlib.Path, nn: str, errors: list[str], warnings: list[str]
+    project_dir: pathlib.Path,
+    nn: str,
+    errors: list[str],
+    warnings: list[str],
+    *,
+    review_scope: str = "feature",
+    milestone: str | None = None,
 ) -> None:
     """Standing Definition of Done: standards list the items, the review must answer them all."""
+    if review_scope == "defer":
+        warnings.append(
+            f"DoD review deferred for feature {nn} (--review-scope defer); enforce at milestone finish"
+        )
+        return
     standards = project_dir / "context" / "testing-standards.md"
     if not standards.is_file():
         return
@@ -205,10 +216,28 @@ def check_definition_of_done(
         )
         return
     rev_dir = project_dir / "context" / ".reviews"
-    reviews = sorted(rev_dir.glob(f"{nn}*.md")) if rev_dir.is_dir() else []
+    reviews: list[pathlib.Path] = []
+    if rev_dir.is_dir():
+        if review_scope == "milestone":
+            if milestone:
+                m_slug = milestone.removeprefix("milestone/")
+                m_file = rev_dir / f"milestone-{m_slug}.md"
+                if m_file.is_file():
+                    reviews = [m_file]
+            if not reviews:
+                reviews = sorted(rev_dir.glob("milestone-*.md"))
+            if not reviews:
+                reviews = sorted(rev_dir.glob(f"{nn}*.md"))
+        else:
+            reviews = sorted(rev_dir.glob(f"{nn}*.md"))
     if not reviews:
+        expected = (
+            f"context/.reviews/milestone-{milestone.removeprefix('milestone/')}.md (or {nn}*.md)"
+            if review_scope == "milestone" and milestone
+            else f"context/.reviews/{nn}*.md"
+        )
         errors.append(
-            f"DoD gate: standards carry {len(items)} Definition of Done item(s) but no context/.reviews/{nn}*.md exists"
+            f"DoD gate: standards carry {len(items)} Definition of Done item(s) but no {expected} exists"
         )
         return
     block = ""
@@ -245,6 +274,13 @@ def main() -> int:
         "--expected-branch",
         help="Optional git branch name HEAD must match in post-build mode (e.g. feat/04-login or milestone/m1-auth)",
     )
+    parser.add_argument(
+        "--review-scope",
+        choices=("feature", "milestone", "defer"),
+        default="feature",
+        help="Where DoD review evidence lives: per-feature (default), milestone review file, or deferred to milestone finish",
+    )
+    parser.add_argument("--milestone", help="Milestone slug when --review-scope milestone is used")
     parser.add_argument(
         "--no-git",
         action="store_true",
@@ -395,7 +431,14 @@ def main() -> int:
                             f"Design compliance gate: design/{nn}-*-ref.html exists but docs/CHECK.md compliance note is missing"
                         )
 
-                check_definition_of_done(project_dir, nn, errors, warnings)
+                check_definition_of_done(
+                    project_dir,
+                    nn,
+                    errors,
+                    warnings,
+                    review_scope=args.review_scope,
+                    milestone=args.milestone,
+                )
 
     counts = count_ledger_and_reviews(project_dir, nn)
     return emit(args.mode, nn, has_git, errors, warnings, counts)

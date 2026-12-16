@@ -47,25 +47,27 @@ python3 <skill-dir>/scripts/runner.py <runner> spawn --project-dir "<project-dir
 
 (On a single-feature serial wave in trunk-based mode, building directly on `main` or on a worktree branch are both valid; keep the preview server pointed at the integration branch.)
 
-### Wave-Batched Independent Review
+### Milestone-Level & Wave-Batched Independent Review
 
-When a wave ran **two or more sibling builds**, wait until all builds and per-feature `@selcy-test <NN>` sessions in the wave finish, then run **one** shared review session across the wave's independent siblings on `<review-model>`:
+In **milestone mode** (recommended default), defer LLM reviews during per-feature merges (`milestone-git.py merge-feature --defer-review`) so each feature lands via 0-token mechanical gates (`verify-gate.py --review-scope defer` + feature tests), then run **one** consolidated `@selcy-test` pass + **one** consolidated `@selcy-check review milestone <slug>` (`<prefix>-milestone-<slug>-review`) on `<review-model>` across the entire integrated milestone diff before `milestone-git.py finish`. This cuts review token overhead roughly 4× while keeping full 4-lens + standing DoD enforcement before any code reaches `main`.
+
+In **trunk mode**, when a wave ran **two or more sibling builds**, wait until all builds and per-feature `@selcy-test <NN>` sessions in the wave finish, then run **one** shared review session across the wave's independent siblings on `<review-model>`:
 
 ```bash
 cd "<project-dir>" && opencode run --title "<prefix>-w<N>-review" --model <review-model> --auto \
   "@selcy-check review 01" "@selcy-check review 02"
 ```
 
-Each invocation still writes its own `context/.reviews/<NN>.md`. Record the `<prefix>-w<N>-review` session ID in **every** card belonging to that wave. Waves with only one feature use the standard per-feature `<prefix>-<NN>-<slug>-review` title.
+Each invocation still writes its own `context/.reviews/<NN>.md`. Record the `<prefix>-w<N>-review` session ID in **every** card belonging to that wave. Trunk waves with only one feature use the standard per-feature `<prefix>-<NN>-<slug>-review` title.
 
 ### Fan-In: Sequential Merge and Drift Check
 
-1. Merge each verified feature branch into the target integration branch (`milestone/<slug>` or `main`) one at a time. In milestone mode use `milestone-git.py merge-feature`, which runs `verify-gate.py --mode post-build` before merging and aborts cleanly on conflict:
+1. Merge each verified feature branch into the target integration branch (`milestone/<slug>` or `main`) one at a time. In milestone mode use `milestone-git.py merge-feature --defer-review`, which runs `verify-gate.py --mode post-build --review-scope defer` before merging and aborts cleanly on conflict:
    ```bash
-   # Milestone mode (gate-checked, conflict-safe):
+   # Milestone mode (0-token mechanical gate per feature; full DoD review enforced at finish):
    python3 <skill-dir>/scripts/milestone-git.py merge-feature \
      --project-dir "<project-dir>" --milestone "<slug>" \
-     --feature "<NN>" --branch "feat/<NN>-<feat-slug>" --worktree "../wt-<NN>"
+     --feature "<NN>" --branch "feat/<NN>-<feat-slug>" --worktree "../wt-<NN>" --defer-review
 
    # Trunk-based mode (`main`):
    git -C "<project-dir>" merge --no-ff "feat/<NN>"

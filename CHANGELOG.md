@@ -4,6 +4,14 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-17
+
+### Fixed
+- **Windows timeout process-tree cleanup & partial `session_id` recovery (`selcy-orchestrator/scripts/runner.py`):** replaced `subprocess.run()` with explicit `Popen` + `taskkill /F /T /PID` on Windows (process-group kill on POSIX) so timed-out delegations never leave zombie child processes burning tokens, and parsed partial NDJSON stdout on `TimeoutExpired` (`rc=124`) so interrupted builds recover their `session_id` for deterministic `--session` resume.
+
+### Changed
+- **M8 milestone-level review & DoD enforcement (`verify-gate.py`, `milestone-git.py`, `selcy-check`, `selcy-orchestrator`, `benchmark_collect.py`):** added `--review-scope {feature,milestone,defer}` and `--milestone <slug>` to `verify-gate.py`, `--defer-review` to `milestone-git.py merge-feature`, and `/selcy-check review milestone <slug>` (`context/.reviews/milestone-<slug>.md`). In milestone mode, intermediate feature merges now run fast 0-token mechanical gates while `milestone-git.py finish` enforces one consolidated distinct-model 4-lens + standing DoD review across the full milestone diff before opening the human PR.
+
 ## [2.0.0] - 2026-12-16
 
 ### Added

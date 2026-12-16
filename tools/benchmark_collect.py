@@ -44,8 +44,18 @@ def completed_features(project: pathlib.Path) -> list[str]:
     return sorted(set(found))
 
 
-def gate(project: pathlib.Path, gate_py: pathlib.Path, nn: str, has_git: bool) -> dict:
-    cmd = [sys.executable, str(gate_py), str(project), "--mode", "post-build", "--feature", nn]
+def gate(project: pathlib.Path, gate_py: pathlib.Path, nn: str, has_git: bool, review_scope: str = "auto") -> dict:
+    rev_dir = project / "context" / ".reviews"
+    resolved_scope = review_scope
+    if resolved_scope == "auto":
+        has_feat = bool(list(rev_dir.glob(f"{nn}*.md"))) if rev_dir.is_dir() else False
+        has_mile = bool(list(rev_dir.glob("milestone-*.md"))) if rev_dir.is_dir() else False
+        resolved_scope = "milestone" if (has_mile and not has_feat) else "feature"
+    cmd = [
+        sys.executable, str(gate_py), str(project),
+        "--mode", "post-build", "--feature", nn,
+        "--review-scope", resolved_scope,
+    ]
     if not has_git:
         cmd.append("--no-git")
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
@@ -58,14 +68,19 @@ def gate(project: pathlib.Path, gate_py: pathlib.Path, nn: str, has_git: bool) -
 
 
 def review_stats(project: pathlib.Path) -> dict:
-    sev = {"blocks close": 0, "should fix": 0, "nit": 0}
+    patterns = {
+        "blocks close": r"\bblocks[- ]close\b",
+        "should fix": r"\bshould[- ]fix\b",
+        "nit": r"\bnit\b",
+    }
+    sev = {k: 0 for k in patterns}
     dod_answered = dod_open = 0
     rev_dir = project / "context" / ".reviews"
     files = sorted(rev_dir.glob("*.md")) if rev_dir.is_dir() else []
     for f in files:
         t = f.read_text(encoding="utf-8", errors="replace")
-        for k in sev:
-            sev[k] += len(re.findall(rf"\b{k}\b", t, re.I))
+        for k, pat in patterns.items():
+            sev[k] += len(re.findall(pat, t, re.I))
         dod_answered += len(re.findall(r"^\s*[-*]\s*\[(?:x|X|n/a\b[^\]]*)\]", t, re.M))
         dod_open += len(re.findall(r"^\s*[-*]\s*\[\s\]", t, re.M))
     return {"review_files": len(files), "findings_by_severity": sev,
@@ -77,6 +92,7 @@ def main() -> int:
     ap.add_argument("project_dir")
     ap.add_argument("--gate", default=str(DEFAULT_GATE))
     ap.add_argument("--arm", default="selcy", choices=("selcy", "baseline"))
+    ap.add_argument("--review-scope", default="auto", choices=("auto", "feature", "milestone"))
     a = ap.parse_args()
     project = pathlib.Path(a.project_dir)
     if not project.is_dir():
@@ -96,7 +112,7 @@ def main() -> int:
                                                       "--grep=^fix\\|^revert") or "").splitlines())})
     if a.arm == "selcy":
         feats = completed_features(project)
-        gates = [gate(project, pathlib.Path(a.gate), nn, has_git) for nn in feats]
+        gates = [gate(project, pathlib.Path(a.gate), nn, has_git, a.review_scope) for nn in feats]
         passed = sum(1 for g in gates if g["ok"])
         out.update({"completed_features": feats, "gate_pass": passed, "gate_total": len(gates),
                     "gate_failures": [g for g in gates if not g["ok"]], **review_stats(project)})
