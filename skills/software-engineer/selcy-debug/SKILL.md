@@ -54,11 +54,21 @@ engineer this bug has no history. A debug run that forms hypotheses without
 checking either file is the same class as a review that skips the ledger
 above it: both writers work without the record the loop already holds.
 
-### Step 1: Reproduce
+### Step 1: Build a tight feedback loop (reproduce on demand)
 
-Reproduce it on demand before anything else. If you cannot, do not guess at a fix. Ask for the missing detail, or set up the conditions the report describes.
+**This step is the skill.** Everything after it (bisection, hypothesis-testing, verification) is mechanical once you have a fast, repeatable pass/fail signal that goes red on *this* bug and green when it is fixed. Without a tight loop, staring at code is guessing. Do not propose a fix before you can trigger the failure on demand.
 
-An intermittent bug is still reproducible; it just has a condition you have not found yet. Find the condition before fixing.
+Construct the tightest loop that reaches the bug, in roughly this order:
+
+1. **Failing test** at the smallest seam that hits the bug (unit, integration, or e2e).
+2. **Direct script or HTTP probe** (`curl`, fetch snippet, or CLI command) against a running local dev server or target function.
+3. **Headless browser reproduction** when the bug only appears in real DOM, layout, or browser storage.
+4. **`git bisect`** with an automated exit-code script when the bug is a regression between a known-good commit and `HEAD`.
+5. **Minimal standalone reproducer** outside the app when framework setup hides the cause.
+
+An intermittent bug is still reproducible; it has a condition (timing, seed, timezone, cache state, payload size) you have not isolated yet. Find that condition before fixing. If you still cannot reproduce after exhausting what you were given, stop and ask for exact steps, inputs, and environment.
+
+**Redact secrets from every capture and log (`<REDACTED>`).** Terminal output, HTTP traces, env dumps, and `context/debug-log.md` entries routinely catch auth headers, cookies, API keys, passwords, and connection strings. Drive repro loops from environment variables rather than inline credentials, quote only the lines carrying the signal, and replace any secret value with `<REDACTED>` before showing or writing it. If redacted output is not enough to diagnose the bug, say so and ask the engineer.
 
 ### Step 2: Localize
 
@@ -164,6 +174,7 @@ table holds the one-call probe that divides them.
 - Never stacks changes until something works.
 - Never refactors unrelated code while it is in there.
 - Never adds a feature, even one the bug obviously suggests.
+- Never pastes raw credentials, tokens, cookies, or `Authorization` headers into chat output, repro scripts, or `context/debug-log.md` (always replace with `<REDACTED>`).
 - Never edits a standards file or a spec to make the observed behavior correct.
 
 ## Portability

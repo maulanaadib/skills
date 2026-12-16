@@ -2,7 +2,11 @@
 name: selcy-debt
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Agent, AskUserQuestion
 description: "Records pre-existing bugs with their owning feature, per-module operational gotchas, and blameless SLO-unit production postmortems in context/debt.md without fixing code inside the current feature's chat. Use when you uncover a bug outside the active feature's scope, learn a hard-won module gotcha, triage or resolve ledger entries, or write a post-incident postmortem."
+metadata:
+  invocation: explicit-preferred
 ---
+
+> **Invocation guard:** Run write modes (record, resolve, triage, postmortem) only when explicitly invoked (`/selcy-debt`) or when a SELCy stage explicitly routes an out-of-scope bug/shortcut/gotcha here. Do not silently create or rewrite `context/debt.md` during an unrelated conversation without stating what is being recorded.
 
 ## What this skill does
 

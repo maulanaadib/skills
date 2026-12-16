@@ -30,14 +30,22 @@ A **wave** is the topological frontier of features whose dependencies are all sa
 
 ### Fan-Out: One Git Worktree per Parallel Feature
 
-Parallel builders must never share a working tree. Before spawning a builder in a multi-feature wave, create an isolated worktree branched from `main`:
+Parallel builders must never share a working tree. Determine the **target integration branch** from the bundle: `milestone/<slug>` when using milestone branches (recommended default — see [milestone-workflow.md](milestone-workflow.md)), or `main` when the project explicitly chose trunk-based commits. Before spawning a builder in a multi-feature wave, create an isolated worktree branched from that target branch:
 
 ```bash
+# Milestone mode (recommended):
+python3 <skill-dir>/scripts/milestone-git.py feature-worktree \
+  --project-dir "<project-dir>" --milestone "<slug>" --feature "<NN>" --slug "<feat-slug>"
+
+# Trunk-based mode (`main`):
 git -C "<project-dir>" worktree add "../wt-<NN>" -b "feat/<NN>" main
-cd "<project-dir>/../wt-<NN>" && opencode run --title "<prefix>-<NN>-<slug>" --model <build-model> --auto "@selcy-implement <NN>"
+
+# Delegate inside the worktree via runner.py (works for opencode, claude, agy, codex, gemini):
+python3 <skill-dir>/scripts/runner.py <runner> spawn --project-dir "<project-dir>/../wt-<NN>" \
+  --skill selcy-implement --args "<NN>" --title "<prefix>-<NN>-<slug>" --model <build-model>
 ```
 
-(On a single-feature serial wave, building directly on `main` or on a worktree branch are both valid; keep the preview server pointed at `main`.)
+(On a single-feature serial wave in trunk-based mode, building directly on `main` or on a worktree branch are both valid; keep the preview server pointed at the integration branch.)
 
 ### Wave-Batched Independent Review
 
@@ -52,11 +60,18 @@ Each invocation still writes its own `context/.reviews/<NN>.md`. Record the `<pr
 
 ### Fan-In: Sequential Merge and Drift Check
 
-1. Merge each verified feature branch into `main` one at a time:
+1. Merge each verified feature branch into the target integration branch (`milestone/<slug>` or `main`) one at a time. In milestone mode use `milestone-git.py merge-feature`, which runs `verify-gate.py --mode post-build` before merging and aborts cleanly on conflict:
    ```bash
+   # Milestone mode (gate-checked, conflict-safe):
+   python3 <skill-dir>/scripts/milestone-git.py merge-feature \
+     --project-dir "<project-dir>" --milestone "<slug>" \
+     --feature "<NN>" --branch "feat/<NN>-<feat-slug>" --worktree "../wt-<NN>"
+
+   # Trunk-based mode (`main`):
    git -C "<project-dir>" merge --no-ff "feat/<NN>"
    git -C "<project-dir>" worktree remove "../wt-<NN>"
    ```
 2. **Any merge conflict is an immediate `B4` block** naming both colliding features — never auto-resolve merge conflicts silently.
 3. If one feature in a wave blocked while its siblings passed, merge the passing siblings and advance any downstream wave items that do not depend on the blocked feature; dependents of the blocked feature remain blocked.
-4. After each wave merges into `main`, delegate `@selcy-sync` in an `opencode run` session to reconcile `context/progress-tracker.md` and check standards-to-spec drift before starting the next wave. If `@selcy-sync` flags stale specs, report them to the engineer and name `@selcy-sdd specs <feature>`.
+4. After each wave merges, delegate `@selcy-sync` via `runner.py` to reconcile `context/progress-tracker.md` and check standards-to-spec drift before starting the next wave. If `@selcy-sync` flags stale specs, report them to the engineer and name `@selcy-sdd specs <feature>`.
+5. In milestone mode, once all features in the milestone are merged and verified, run `milestone-git.py finish` to produce the milestone PR into `main` (or local milestone tag) and **stop for human review** — never auto-merge a milestone branch into `main`.

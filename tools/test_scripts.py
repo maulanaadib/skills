@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+"""Deterministic unit tests for SELCy mechanical scripts.
+
+Tests runner.py (prompt rendering, argv, output extraction across all 5 adapters),
+verify-gate.py (bootstrap, pre-build, post-build, DoD, hallucinated commits,
+contract forgery), benchmark_collect.py, and milestone-git.py (when present).
+
+Uses Python's standard library unittest only (zero external deps, runs in CI).
+
+Usage:
+    python tools/test_scripts.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+ORCH_SCRIPTS = REPO_ROOT / "skills" / "orchestrator" / "selcy-orchestrator" / "scripts"
+RUNNER_PY = ORCH_SCRIPTS / "runner.py"
+VERIFY_GATE_PY = ORCH_SCRIPTS / "verify-gate.py"
+MILESTONE_GIT_PY = ORCH_SCRIPTS / "milestone-git.py"
+BENCHMARK_PY = REPO_ROOT / "tools" / "benchmark_collect.py"
+
+
+def load_module(name: str, path: pathlib.Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def run_py(script: pathlib.Path, *args: str, cwd: pathlib.Path | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(script), *args],
+        cwd=cwd or REPO_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
+
+
+def git(cwd: pathlib.Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+        timeout=30,
+    )
+
+
+def init_git_repo(root: pathlib.Path) -> None:
+    git(root, "init", "-b", "main")
+    git(root, "config", "user.email", "test@selcy.local")
+    git(root, "config", "user.name", "SELCy Test")
+
+
+def write_tracker(root: pathlib.Path, *, completed: str = "", goal: str = "01-auth",
+                  models: str = "build: claude-sonnet\nreview: gemini-pro\n",
+                  design: str = "", extra_manifest: str = "") -> None:
+    text = f"""# Progress Tracker
+
+## Current Phase
+
+Build
+
+## Current Goal
+
+{goal}
+
+## Models
+
+{models}
+{f"## Design\n\n{design}\n" if design else ""}
+## Completed
+
+{completed}
+
+## In Progress
+
+None.
+
+## Next Up
+
+- `01-auth`
+
+## Open Questions
+
+None.
+
+## Architecture Decisions
+
+None.
+
+## Session Notes
+
+- seeded for unit test
+
+## Context Bundle State
+
+_`context/testing-standards.md` — exists — `/selcy-sdd`_
+_`context/feature-specs/` — exists — `/selcy-sdd`_
+_`context/debt.md` — will appear when used — `/selcy-debt`_
+{extra_manifest}
+"""
+    (root / "context").mkdir(parents=True, exist_ok=True)
+    (root / "context" / "progress-tracker.md").write_text(text, encoding="utf-8")
+
+
+def write_min_project(root: pathlib.Path, *, with_git: bool = True, dod_items: int = 2,
+                      design_ref: bool = False) -> None:
+    (root / "context" / "feature-specs").mkdir(parents=True, exist_ok=True)
+    dod_lines = "\n".join(f"- [ ] Standing item {i + 1}" for i in range(dod_items))
+    (root / "context" / "testing-standards.md").write_text(
+        f"# Testing Standards\n\n## Definition of Done\n\n{dod_lines or 'Prose only.'}\n",
+        encoding="utf-8",
+    )
+    spec_text = "# 01 Auth\n\n## Goal\n\nLogin.\n\n## Check When Done\n\n- `npm test`\n"
+    if design_ref:
+        spec_text += "\n## Design Reference\n\n`design/01-auth.md`\n"
+    (root / "context" / "feature-specs" / "01-auth.md").write_text(spec_text, encoding="utf-8")
+    write_tracker(root)
+    if with_git:
+        init_git_repo(root)
+        git(root, "add", "-A")
+        git(root, "commit", "-m", "chore: seed bundle")
+
+
+class TestRunnerAdapter(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.runner = load_module("selcy_runner", RUNNER_PY)
+
+    def _ns(self, adapter: str, action: str = "spawn", **kw) -> argparse.Namespace:
+        defaults = dict(adapter=adapter, action=action, skill="selcy-implement", args="04",
+                        prompt=None, title="proj-04-auth", model="m-test", session=None)
+        defaults.update(kw)
+        return argparse.Namespace(**defaults)
+
+    def test_render_prompt_prefixes(self) -> None:
+        expected = {
+            "opencode": "@selcy-implement 04",
+            "claude": "/selcy-implement 04",
+            "codex": "$selcy-implement 04",
+            "agy": "/selcy-implement 04",
+            "gemini": "/selcy-implement 04",
+        }
+        for adapter, want in expected.items():
+            self.assertEqual(self.runner.render_prompt(adapter, "selcy-implement", "04", None), want)
+        self.assertEqual(self.runner.render_prompt("claude", None, None, "echo ready"), "echo ready")
+
+    def test_build_argv_spawn_and_resume_all_adapters(self) -> None:
+        for adapter in ("opencode", "claude", "codex", "agy", "gemini"):
+            prompt = self.runner.render_prompt(adapter, "selcy-implement", "04", None)
+            sp = self.runner.build_argv(self._ns(adapter, "spawn"), prompt)
+            self.assertEqual(sp[0], adapter)
+            self.assertIn(prompt, sp)
+
+            rs = self.runner.build_argv(self._ns(adapter, "resume", session="sid-123"), prompt)
+            self.assertIn("sid-123", rs)
+
+        with self.assertRaises(SystemExit):
+            self.runner.build_argv(self._ns("claude", "resume", session=None), "/selcy-debug")
+
+    def test_extract_opencode_ndjson_fixture(self) -> None:
+        fixture = "\n".join([
+            json.dumps({"type": "step_start", "sessionID": "ses_abc123", "part": {"type": "step-start"}}),
+            json.dumps({"type": "text", "sessionID": "ses_abc123", "part": {"type": "text", "text": "hello "}}),
+            json.dumps({"type": "text", "sessionID": "ses_abc123", "part": {"type": "text", "text": "world"}}),
+            json.dumps({"type": "step_finish", "sessionID": "ses_abc123", "part": {
+                "type": "step-finish", "cost": 0.0125,
+                "tokens": {"input": 1000, "output": 50, "reasoning": 10, "cache": {"read": 500, "write": 20}},
+            }}),
+        ])
+        info = self.runner.extract(self._ns("opencode"), fixture, REPO_ROOT)
+        self.assertEqual(info["session_id"], "ses_abc123")
+        self.assertEqual(info["session_id_source"], "json.sessionID")
+        self.assertEqual(info["result"], "hello world")
+        self.assertAlmostEqual(info["cost_usd"], 0.0125)
+        self.assertEqual(info["usage"]["input_tokens"], 1000)
+        self.assertEqual(info["usage"]["cache_read_tokens"], 500)
+
+    def test_extract_agy_json_fixture(self) -> None:
+        fixture = json.dumps({
+            "conversation_id": "8f4605d8-7805-4bed-8a76-db3eafb0ecf3",
+            "status": "SUCCESS",
+            "response": "ok\n",
+            "usage": {"input_tokens": 14056, "output_tokens": 29, "total_tokens": 14085},
+        })
+        info = self.runner.extract(self._ns("agy"), fixture, REPO_ROOT)
+        self.assertEqual(info["session_id"], "8f4605d8-7805-4bed-8a76-db3eafb0ecf3")
+        self.assertEqual(info["session_id_source"], "output.conversation_id")
+        self.assertEqual(info["result"], "ok")
+        self.assertEqual(info["usage"]["total_tokens"], 14085)
+
+    def test_extract_claude_codex_gemini_fixtures(self) -> None:
+        claude_out = json.dumps({"session_id": "c-1", "result": "done", "total_cost_usd": 0.04})
+        c = self.runner.extract(self._ns("claude"), claude_out, REPO_ROOT)
+        self.assertEqual((c["session_id"], c["result"], c["cost_usd"]), ("c-1", "done", 0.04))
+
+        codex_out = "\n".join([
+            json.dumps({"type": "thread.started", "thread_id": "thr-9"}),
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "built it"}}),
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 200, "output_tokens": 40}}),
+        ])
+        x = self.runner.extract(self._ns("codex"), codex_out, REPO_ROOT)
+        self.assertEqual((x["session_id"], x["result"]), ("thr-9", "built it"))
+        self.assertEqual(x["usage"]["output_tokens"], 40)
+
+        gemini_out = json.dumps({
+            "session_id": "gem-7", "response": "ready\n",
+            "stats": {"inputTokens": 14, "outputTokens": 32, "totalTokens": 46},
+        })
+        g = self.runner.extract(self._ns("gemini"), gemini_out, REPO_ROOT)
+        self.assertEqual((g["session_id"], g["result"]), ("gem-7", "ready"))
+        self.assertEqual(g["usage"]["totalTokens"], 46)
+
+    def test_cli_dry_run_all_adapters(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            for adapter in ("opencode", "claude", "codex", "agy", "gemini"):
+                p = run_py(RUNNER_PY, adapter, "spawn", "--project-dir", td,
+                           "--skill", "selcy-sync", "--dry-run")
+                self.assertEqual(p.returncode, 0, p.stderr)
+                doc = json.loads(p.stdout)
+                self.assertTrue(doc["ok"])
+                self.assertTrue(doc["dry_run"])
+
+
+class TestVerifyGate(unittest.TestCase):
+    def test_bootstrap_passes_and_catches_missing_manifest_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root)
+            p = run_py(VERIFY_GATE_PY, td, "--mode", "bootstrap")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertTrue(json.loads(p.stdout)["ok"])
+
+            (root / "context" / "testing-standards.md").unlink()
+            p2 = run_py(VERIFY_GATE_PY, td, "--mode", "bootstrap")
+            self.assertEqual(p2.returncode, 1)
+            errs = json.loads(p2.stdout)["errors"]
+            self.assertTrue(any("Manifest mismatch" in e for e in errs))
+
+    def test_pre_build_catches_stale_and_missing_design(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, design_ref=True)
+            p = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "01")
+            self.assertEqual(p.returncode, 1)
+            errs = json.loads(p.stdout)["errors"]
+            self.assertTrue(any("Design gate" in e for e in errs))
+
+            (root / "design").mkdir()
+            (root / "design" / "01-auth.md").write_text("DECLINED — design skipped\n", encoding="utf-8")
+            write_tracker(root, design="- feature 01 designed (declined)")
+            p2 = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "01")
+            self.assertEqual(p2.returncode, 0, p2.stdout)
+
+    def test_post_build_dod_forgery_and_hallucinated_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, dod_items=2)
+            (root / "context" / ".reviews").mkdir(parents=True)
+            (root / "context" / ".reviews" / "01-auth.md").write_text(
+                "## Findings\n\n[Spec] no findings\n\n## Definition of Done\n\n"
+                "- [x] Standing item 1\n- [n/a: no schema] Standing item 2\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                root,
+                completed="- `01-auth` — done",
+                extra_manifest="_`context/.reviews/` — exists — `/selcy-check review`_",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "feat(01): auth")
+            git(root, "tag", "feat-01")
+            sha = git(root, "rev-parse", "HEAD").stdout.strip()
+
+            p_ok = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01",
+                          "--claimed-commit", sha)
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout)
+
+            # Hallucinated commit SHA must fail
+            p_bad_sha = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01",
+                               "--claimed-commit", "deadbeef00000000")
+            self.assertEqual(p_bad_sha.returncode, 1)
+            self.assertTrue(any("Hallucinated commit" in e for e in json.loads(p_bad_sha.stdout)["errors"]))
+
+            # Unanswered DoD item must fail
+            (root / "context" / ".reviews" / "01-auth.md").write_text(
+                "## Definition of Done\n\n- [x] Standing item 1\n- [ ] Standing item 2\n",
+                encoding="utf-8",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "test: leave dod open")
+            p_dod = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
+            self.assertEqual(p_dod.returncode, 1)
+            self.assertTrue(any("DoD gate" in e for e in json.loads(p_dod.stdout)["errors"]))
+
+            # Dirty context/ file must trigger contract forgery detection
+            (root / "context" / "testing-standards.md").write_text("tampered\n", encoding="utf-8")
+            p_forge = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
+            self.assertEqual(p_forge.returncode, 1)
+            self.assertTrue(any("forgery" in e.lower() for e in json.loads(p_forge.stdout)["errors"]))
+
+
+class TestBenchmarkCollect(unittest.TestCase):
+    def test_parses_completed_ignoring_dates(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, dod_items=2)
+            (root / "context" / ".reviews").mkdir(parents=True)
+            (root / "context" / ".reviews" / "01-auth.md").write_text(
+                "## Findings\n\n[Spec] should fix src/a.ts:10 — missing check\n\n"
+                "## Definition of Done\n\n- [x] Standing item 1\n- [x] Standing item 2\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                root,
+                completed="- `01-auth` — done (2026-12-06)\n- 2026-12-07 — note about 99 items",
+                extra_manifest="_`context/.reviews/` — exists — `/selcy-check review`_",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "feat(01): auth")
+            git(root, "tag", "feat-01")
+
+            p = run_py(BENCHMARK_PY, td, "--arm", "selcy")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            doc = json.loads(p.stdout)
+            self.assertEqual(doc["completed_features"], ["01"])
+            self.assertEqual((doc["gate_pass"], doc["gate_total"]), (1, 1))
+            self.assertEqual(doc["findings_by_severity"]["should fix"], 1)
+            self.assertEqual((doc["dod_answered"], doc["dod_unanswered"]), (2, 0))
+
+
+class TestMilestoneGit(unittest.TestCase):
+    def test_milestone_lifecycle_gate_conflict_and_finish(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base_dir = pathlib.Path(td)
+            repo = base_dir / "app"
+            repo.mkdir()
+            write_min_project(repo, dod_items=2)
+            (repo / "src").mkdir()
+            (repo / "src" / "shared.txt").write_text("base\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "chore: initial app")
+
+            # 1. Start milestone integration branch
+            p_start = run_py(MILESTONE_GIT_PY, "start", "--project-dir", str(repo), "--milestone", "m1-auth")
+            self.assertEqual(p_start.returncode, 0, p_start.stdout + p_start.stderr)
+            d_start = json.loads(p_start.stdout)
+            self.assertEqual(d_start["branch"], "milestone/m1-auth")
+            self.assertTrue(d_start["created"])
+
+            # 2. Spawn isolated feature worktree off milestone
+            wt1 = base_dir / "wt-01"
+            p_wt = run_py(
+                MILESTONE_GIT_PY, "feature-worktree",
+                "--project-dir", str(repo), "--milestone", "m1-auth",
+                "--feature", "01", "--slug", "login", "--worktree-dir", str(wt1),
+            )
+            self.assertEqual(p_wt.returncode, 0, p_wt.stdout + p_wt.stderr)
+            self.assertTrue(wt1.is_dir())
+
+            # 3. Merge MUST be refused if verify-gate fails (not yet Completed / no review DoD)
+            (wt1 / "src" / "auth.txt").write_text("login v1\n", encoding="utf-8")
+            git(wt1, "add", "-A")
+            git(wt1, "commit", "-m", "feat(01): partial")
+            p_blocked = run_py(
+                MILESTONE_GIT_PY, "merge-feature",
+                "--project-dir", str(repo), "--milestone", "m1-auth",
+                "--feature", "01", "--branch", "feat/01-login", "--worktree", str(wt1),
+            )
+            self.assertEqual(p_blocked.returncode, 1)
+            self.assertTrue(json.loads(p_blocked.stdout)["gate_failed"])
+
+            # 4. Satisfy tracker + DoD review + feat-01 tag inside worktree, then merge succeeds
+            (wt1 / "context" / ".reviews").mkdir(parents=True, exist_ok=True)
+            (wt1 / "context" / ".reviews" / "01-auth.md").write_text(
+                "## Findings\n\n[Spec] no findings\n\n## Definition of Done\n\n"
+                "- [x] Standing item 1\n- [x] Standing item 2\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                wt1,
+                completed="- `01-auth` — done",
+                extra_manifest="_`context/.reviews/` — exists — `/selcy-check review`_",
+            )
+            git(wt1, "add", "-A")
+            git(wt1, "commit", "-m", "feat(01): complete auth with DoD")
+            git(wt1, "tag", "feat-01")
+
+            p_merge = run_py(
+                MILESTONE_GIT_PY, "merge-feature",
+                "--project-dir", str(repo), "--milestone", "m1-auth",
+                "--feature", "01", "--branch", "feat/01-login", "--worktree", str(wt1),
+            )
+            self.assertEqual(p_merge.returncode, 0, p_merge.stdout + p_merge.stderr)
+            d_merge = json.loads(p_merge.stdout)
+            self.assertTrue(d_merge["ok"])
+            self.assertTrue(d_merge["worktree_removed"])
+            self.assertFalse(wt1.exists())
+
+            # 5. Merge conflict must abort cleanly and return conflict=True
+            wt2 = base_dir / "wt-02"
+            run_py(
+                MILESTONE_GIT_PY, "feature-worktree",
+                "--project-dir", str(repo), "--milestone", "m1-auth",
+                "--feature", "02", "--slug", "clash", "--worktree-dir", str(wt2),
+            )
+            # Diverging edits to src/shared.txt on milestone vs feat/02-clash
+            (repo / "src" / "shared.txt").write_text("milestone change\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "chore: milestone edit")
+
+            (wt2 / "src" / "shared.txt").write_text("feature 02 conflicting change\n", encoding="utf-8")
+            git(wt2, "add", "-A")
+            git(wt2, "commit", "-m", "feat(02): conflicting edit")
+
+            p_conf = run_py(
+                MILESTONE_GIT_PY, "merge-feature",
+                "--project-dir", str(repo), "--milestone", "m1-auth",
+                "--feature", "02", "--branch", "feat/02-clash", "--worktree", str(wt2), "--skip-gate",
+            )
+            self.assertEqual(p_conf.returncode, 1)
+            d_conf = json.loads(p_conf.stdout)
+            self.assertTrue(d_conf["conflict"])
+            self.assertIn("src/shared.txt", d_conf["conflicting_files"])
+            # Tree must be clean after clean abort!
+            self.assertEqual(git(repo, "status", "--porcelain").stdout.strip(), "")
+            git(repo, "worktree", "remove", "--force", str(wt2))
+
+            # 6. Finish milestone (local-only): verifies feature 01, writes PR body, creates milestone tag, never merges main
+            body_out = base_dir / "pr-body.md"
+            p_fin = run_py(
+                MILESTONE_GIT_PY, "finish",
+                "--project-dir", str(repo), "--milestone", "m1-auth",
+                "--features", "01", "--base", "main", "--tag", "--body-file", str(body_out),
+            )
+            self.assertEqual(p_fin.returncode, 0, p_fin.stdout + p_fin.stderr)
+            d_fin = json.loads(p_fin.stdout)
+            self.assertTrue(d_fin["ok"])
+            self.assertTrue(d_fin["local_only"])
+            self.assertEqual(d_fin["tag"], "milestone-m1-auth")
+            self.assertTrue(body_out.is_file())
+            pr_md = body_out.read_text(encoding="utf-8")
+            self.assertIn("`01-auth`", pr_md)
+            self.assertIn("2/2", pr_md)
+            self.assertIn("Human Review Checklist", pr_md)
+            # Confirm main was NOT modified!
+            main_sha = git(repo, "rev-parse", "main").stdout.strip()
+            mile_sha = git(repo, "rev-parse", "milestone/m1-auth").stdout.strip()
+            self.assertNotEqual(main_sha, mile_sha)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

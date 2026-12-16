@@ -246,10 +246,10 @@ It turns one feature spec into working code. Nothing else in the bundle is in sc
 1. Reads `progress-tracker.md`, resolves the feature, says which one and how.
 2. Reads `AGENTS.md` at the project root and follows its read order exactly, then the one feature spec. It does **not** read other feature specs.
 3. **The input coverage gate.** Before writing any code, it enumerates every value the build must produce and checks each against the bundle for a named source. Any required value with no named source is an owed decision, and it stops and asks rather than inventing.
-4. Builds, treating the standards files as contracts. A feature may add to them, never relax them. If a spec contradicts a standards file, the standards file wins.
+4. Builds, treating the standards files as contracts and verifying non-trivial third-party APIs against the installed version's types or versioned docs (never from memory). A feature may add to standards, never relax them. If a spec contradicts a standards file, the standards file wins.
 5. Runs the spec's `## Check When Done`, then lint, typecheck, and tests.
 6. Updates `progress-tracker.md` per the spec's `## Progress Tracker` section.
-7. Commits per the spec's `## Commit and Push` section. The branch is written, not asked: trunk-based on `main` → commit to `main`; feature branches → the named branch. The panel only appears when the bundle names no branch strategy at all.
+7. Commits per the spec's `## Commit and Push` section. The branch is written, not asked: milestone mode → `feat/<NN>-<slug>` off `milestone/<id>-<slug>` (recommended default, stopping at one PR per milestone into `main`); feature branches → the named branch; trunk-based on `main` → `main`. The panel only appears when the bundle names no branch strategy at all.
 
 **The gate is the point.** A build model rationalizes a real decision as "just wiring" and waves it through. The gate is mechanical, not intuitive: enumerate the values, check each against the bundle. That is what stops a builder from inventing a money rule or a permission model mid feature.
 
@@ -341,7 +341,7 @@ Naming the source in **Expected** matters. If no source names the expected behav
 
 **The loop it runs:**
 
-1. **Reproduce** on demand, before anything else. If it cannot, it asks for the missing detail instead of guessing at a fix.
+1. **Build a tight feedback loop (reproduce on demand)** before anything else — failing test, HTTP/CLI probe, browser repro, or `git bisect` — redacting any secrets/tokens/headers with `<REDACTED>` before quoting or logging. If it cannot reproduce, it asks for the missing detail instead of guessing at a fix.
 2. **Localize** to the smallest failing surface: the whole app, the feature, the module, the function, the line.
 3. **Hypothesize, one at a time.** It forms one hypothesis, designs the cheapest test that would confirm or reject it, runs it. Rejected is real progress. It never holds two hypotheses at once, and never fixes before one is confirmed.
 4. **Fix the root cause** with the smallest change. Not the symptom: if the cause is a missing validation, the fix adds the validation, it does not catch the resulting error downstream. One change, then verify.
@@ -468,7 +468,7 @@ The loop is deliberately one feature per chat, and a human opening a new chat pe
 
 1. A `context/` bundle exists in the project directory — written by `/selcy-sdd`, reverse-engineered by `/selcy-audit`, or carrying a change spec from `/selcy-sdd change`. Any of the three doors works.
 2. `context/progress-tracker.md` names a current goal that is a feature spec in `context/feature-specs/`.
-3. A supported runner (`opencode`, `claude`, `codex`, or `agy`) is on PATH and can run in the project directory. Delegation goes through `scripts/runner.py`; only the Claude Code adapter has been run end to end so far.
+3. A supported runner (`opencode`, `claude`, `agy`, `codex`, or `gemini`) is on PATH and can run in the project directory. Delegation goes through `scripts/runner.py` (`opencode`, `claude`, and `agy` verified live; `codex` and `gemini` documented-only until probed). Milestone integration branches and PR summaries go through `scripts/milestone-git.py`.
 4. The kanban toolset is enabled on the Hermes profile.
 
 It never creates a bundle, never edits the feature list, and never runs `/selcy-sdd`, `/selcy-audit`, or `/selcy-sdd change`. If the bundle is missing, that is a human decision about what to build.
@@ -631,18 +631,19 @@ Any Agent Skills client: Claude Code, OpenCode, Codex, Cursor, GitHub Copilot, G
 
 ## Verifying this repo
 
-Four read-only scripts in `tools/` check the skills themselves (a fifth, `benchmark_collect.py`, gathers metrics for the A/B protocol in [docs/benchmark-round3.md](docs/benchmark-round3.md)), and nothing in `skills/` ships them — they are repo tooling, not part of the bundle an agent installs.
+Five read-only scripts in `tools/` verify the skills and their helper scripts (a sixth, `benchmark_collect.py`, gathers metrics for the A/B protocol in [docs/benchmark-round3.md](docs/benchmark-round3.md)), and nothing in `skills/` ships them — they are repo tooling, not part of the bundle an agent installs.
 
 ```bash
 python tools/validate_skills.py   # all 14 SKILL.md files against the official skills_ref validator
 python tools/check_refs.py        # every /selcy-* and @selcy-* reference resolves to a skill that exists
 python tools/lint_skills.py       # YAML safety, <500-line budget, references/ links & anchors, anti-drift & portability checks
 python tools/eval_triggers.py     # deterministic TF-IDF trigger routing & pairwise description collision check
+python tools/test_scripts.py      # unit tests for runner.py, verify-gate.py, milestone-git.py, and benchmark_collect.py
 ```
 
-Run `validate_skills.py`, `lint_skills.py`, and `eval_triggers.py` before committing any change to a skill or `README.md` — strict YAML errors, broken `references/` links, hardcoded machine paths, stale backend names, mixed-language prose, over-budget `SKILL.md` files, or description routing regressions all exit non-zero. Run `check_refs.py` whenever a skill is renamed or added.
+Run all five before committing any change to a skill, helper script, or `README.md` — strict YAML errors, broken `references/` links, hardcoded machine paths, stale backend names, mixed-language prose, over-budget `SKILL.md` files, description routing regressions, or script regressions all exit non-zero.
 
-All four run on every push and pull request that touches `skills/`, `tools/`, `docs/`, or `README.md` — [.github/workflows/validate-skills.yml](.github/workflows/validate-skills.yml).
+All five run on every push and pull request that touches `skills/`, `tools/`, `docs/`, or `README.md` — [.github/workflows/validate-skills.yml](.github/workflows/validate-skills.yml).
 
 ## License
 

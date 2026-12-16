@@ -189,6 +189,8 @@ Most features are both.
 
 Install dependencies just in time: only what this feature's `## Implementation` names, not every library the stack table lists. Each later feature installs its own.
 
+**Verify third-party APIs against the installed version before writing calls (source-driven gate).** Before using a non-trivial library, framework, ORM, or external SDK, read its resolved version from the lockfile or installed package and verify the exact signatures against local type definitions/source or versioned official docs — never from training memory. See [references/source-verification.md](references/source-verification.md). If the installed version and memory disagree, the installed version wins; if neither types nor docs can be verified, probe the package or flag the assumption in `progress-tracker.md` instead of guessing.
+
 **Write real code, then run it.** The product of this step is working files on disk plus a run that exercised them — not a plan, not a set of notes, and never an analysis followed by exit 0. A builder that writes "the approach would be…" and stops has produced documentation, and documentation cannot fail a lint or a test. Concretely: create or modify the source files, then execute something that proves them (the run command the stack uses — type check, lint, the app itself), then report the observed result. If the work is genuinely blocked, the only honest move is to say so and stop with the blocker named — never to describe what you would have done and exit cleanly. A clean exit with no code in the diff is the failure mode; the check that catches it is a non empty diff plus a real run before Step 4.
 
 Follow the standards files. They are not suggestions. In particular:
@@ -298,7 +300,7 @@ Follow the spec's `## Commit and Push` section. The order is fixed:
 1. `Check When Done` passes.
 2. Tests pass.
 3. Lint and typecheck pass.
-4. Commit to the branch the spec names. The spec writes this, it does not ask: trunk-based on `main` → commit to `main`; feature branches → commit to the named branch. Only when the spec names no branch at all do you ask, once, as a decision panel: `main` (recommended for a solo trunk based build) or a new branch such as `feature/<name>`. Never commit silently, and never pick the branch without asking when the spec left it open.
+4. Commit to the branch the spec names. The spec writes this, it does not ask: milestone mode → commit to `feat/<NN>-<slug>` branched from `milestone/<id>-<slug>` (never directly to `main`); feature branches → commit to the named branch; trunk-based on `main` → commit to `main`. Only when the spec names no branch at all do you ask, once, as a decision panel: milestone integration branch + `feat/<NN>` (recommended), feature branch per PR, or trunk-based on `main`. Never commit silently, and never pick the branch without asking when the spec left it open.
 5. Commit with a message that names the feature, and **tag it `feat-<NN>`** — `git tag feat-<NN>` after the commit (or the spec's tag scheme when it names one). The tag is the checkpoint: a named, auditable point the feature can be rolled back to, and the marker the orchestrator's fan-in and the engineer's `git log` read. No tag means the checkpoint does not exist, even when the commit does.
 6. Push. Never force push.
 
@@ -321,6 +323,7 @@ Keep it short. It is a handoff, not a summary of the project.
 - Never builds two features in one chat.
 - Never edits another feature's spec, and never rewrites a standards file to make a build fit.
 - Never invents a value the bundle does not name.
+- Never guesses third-party API signatures from memory when the installed version's types or versioned docs can be checked.
 - Never commits on a red test or a failed check.
 - Never picks the commit branch without asking, when the spec left the branch open. When the spec names it, commit to it — the engineer settled that at planning time.
 - Never renumbers or rewrites the feature list; that is `/selcy-sdd`'s.

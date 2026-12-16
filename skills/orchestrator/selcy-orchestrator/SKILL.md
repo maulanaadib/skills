@@ -46,7 +46,7 @@ Every `opencode run` is titled with the project's **session prefix** (derived on
    ```bash
    python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode bootstrap
    ```
-3. **A supported agent runner is on `PATH`** and executable in `<project-dir>`: `opencode`, `claude` (Claude Code), `codex` (Codex CLI), or `agy` (Antigravity CLI). Record the choice as `runner:` in `## Models`. Every delegation goes through `scripts/runner.py <runner> spawn|resume` ([references/runners.md](references/runners.md)); the `opencode run` lines in this file are what the `opencode` adapter expands to.
+3. **A supported agent runner is on `PATH`** and executable in `<project-dir>`: `opencode`, `claude` (Claude Code), `codex` (Codex CLI), `agy` (Antigravity CLI), or `gemini` (Gemini CLI). Record the choice as `runner:` in `## Models`. Every delegation goes through `scripts/runner.py <runner> spawn|resume` ([references/runners.md](references/runners.md)); the `opencode run` lines in this file are what the `opencode` adapter expands to.
 4. **Kanban toolset enabled** on the active Hermes profile (`hermes tools enable kanban`) for autopilot mode — whichever profile runs this skill *is* the worker. Without kanban tools, run **Hybrid mode** ([references/scheduling-and-waves.md](references/scheduling-and-waves.md)).
 5. **Live delegation probe passes once before the first build** (never substitute `--help`):
    ```bash
@@ -173,7 +173,7 @@ Include the feature number, block kind, verbatim question/error, relevant sessio
 
 ## Scheduling
 
-Features form a DAG scheduled in waves with git worktree fan-out (`../wt-<NN>`) and `--no-ff` fan-in merges; read **[references/scheduling-and-waves.md](references/scheduling-and-waves.md)** before running parallel waves or hybrid mode.
+Features form a DAG scheduled in waves with git worktree fan-out (`../wt-<NN>`) and `--no-ff` fan-in merges. Read **[references/scheduling-and-waves.md](references/scheduling-and-waves.md)** before running parallel waves or hybrid mode, and **[references/milestone-workflow.md](references/milestone-workflow.md)** (using `scripts/milestone-git.py`) when grouping features onto a milestone integration branch (`milestone/<slug>`) that stops at one human-reviewed PR into `main`.
 
 ## Common Rationalizations
 
@@ -191,6 +191,7 @@ Features form a DAG scheduled in waves with git worktree fan-out (`../wt-<NN>`) 
 - Spawning `@selcy-implement` on a `## Design Reference` spec before `verify-gate.py --mode pre-build` passes.
 - Giving the engineer a time/ETA estimate instead of reporting verifiable build state.
 - Closing a card silently on the board without replying on the chat channel, or trusting builder exit `0` without running `verify-gate.py --mode post-build`.
+- Auto-merging a milestone integration branch (`milestone/<slug>`) into `main` without human PR review.
 - Deleting any `opencode` session without explicit engineer approval.
 
 ## Verification
@@ -204,4 +205,4 @@ Before calling `kanban_complete` on feature `<NN>`:
 
 ## Portability
 
-Runs on any Agent Skills client across Linux, macOS, and Windows with `opencode`, Python 3, and `git` (or acknowledged `--no-git` degraded mode). Kanban autopilot uses Hermes (`hermes tools enable kanban`); clients without kanban run the identical delegation and `verify-gate.py` contract in Hybrid mode ([references/scheduling-and-waves.md](references/scheduling-and-waves.md)).
+Runs on any Agent Skills client across Linux, macOS, and Windows with a supported runner (`opencode`, `claude`, `agy`, `codex`, or `gemini`), Python 3, and `git` (or acknowledged `--no-git` degraded mode). Kanban autopilot uses Hermes (`hermes tools enable kanban`); clients without kanban run the identical delegation and `verify-gate.py` contract in Hybrid mode ([references/scheduling-and-waves.md](references/scheduling-and-waves.md)).

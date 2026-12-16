@@ -43,3 +43,6 @@ jobs:
 
       - name: Evaluate trigger routing and description collision floor
         run: python tools/eval_triggers.py --min-rank1 90
+
+      - name: Run unit tests for gate, runner, milestone, and benchmark scripts
+        run: python tools/test_scripts.py

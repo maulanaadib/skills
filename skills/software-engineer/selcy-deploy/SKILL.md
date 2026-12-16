@@ -2,7 +2,11 @@
 name: selcy-deploy
 allowed-tools: Bash, Read, Grep, Glob, Write, Agent
 description: "Runs deployment preflight checks, rollback readiness audits, and operational runbook generation (docs/DEPLOY.md) using paid-for production rules across Dokploy, Coolify, Cloudflare Pages/Workers/Tunnels, and Supabase Edge Functions. Use when deploying to staging or production, handing off a project to a client, changing custom domains or CORS origins, or diagnosing PaaS registry-auth, Traefik 404/502, or build-env failures."
+metadata:
+  invocation: explicit-preferred
 ---
+
+> **Invocation guard:** Run this skill only when explicitly invoked (`/selcy-deploy`) or when the user asks to deploy, audit rollback readiness, generate `docs/DEPLOY.md`, or troubleshoot a live PaaS/domain/CORS failure. Never run deploy preflights or mutate hosting/tunnel configs unprompted during normal feature implementation.
 
 ## What this skill does
 

@@ -242,6 +242,10 @@ def main() -> int:
     parser.add_argument("--feature", help="Two-digit feature number, e.g. 04")
     parser.add_argument("--claimed-commit", help="Commit SHA claimed by the builder")
     parser.add_argument(
+        "--expected-branch",
+        help="Optional git branch name HEAD must match in post-build mode (e.g. feat/04-login or milestone/m1-auth)",
+    )
+    parser.add_argument(
         "--no-git",
         action="store_true",
         help="Run degraded disk-only verification when engineer acknowledged no git repo",
@@ -360,6 +364,13 @@ def main() -> int:
                         errors.append(
                             f"Working tree is not clean ({len(dirty_lines)} dirty file(s)) — possible hallucinated commit"
                         )
+
+                    if args.expected_branch:
+                        rc_br, cur_branch = run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")
+                        if rc_br == 0 and cur_branch != args.expected_branch:
+                            errors.append(
+                                f"Branch gate: expected HEAD on '{args.expected_branch}', found '{cur_branch}'"
+                            )
 
                     if args.claimed_commit:
                         rc_c, obj_type = run_git(project_dir, "cat-file", "-t", args.claimed_commit)
