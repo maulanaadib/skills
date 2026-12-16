@@ -26,4 +26,4 @@ The canonical entities. A feature spec may add a field or a relation, but it may
 
 <MIGRATION_RULES_BULLETS>
 
-Migrations are forward only and additive first. A breaking migration is a spec decision, not a build time surprise.
+Migrations are forward only and additive first (expand → backfill → contract): add nullable/defaulted columns first, backfill in idempotent batches, and drop obsolete columns only in a later release once no live code reads them. Every migration ships with either a tested down script or a written forward-fix + backup-restore plan. A breaking migration is a spec decision, not a build time surprise.

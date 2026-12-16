@@ -6,12 +6,13 @@ description: "Verifies a built feature against its spec before closing: verify m
 
 ## What this skill does
 
-The gate before a feature is called done. Two modes, separate jobs:
+The gate before a feature is called done. Three modes, separate jobs:
 
 - **verify** (runtime proof): run the real app and watch the feature behave. Proves it conforms to its spec, which green tests never reveal. Read only on code, writes nothing.
 - **review** (fresh model code review): a senior read of the diff on a different model than the one that wrote it, because a model reviewing its own output shares its own blind spots. Writes ranked findings to `context/.reviews/`.
+- **security** (mechanical scan + threat model): runs `scripts/security-scan.py` (secret scan, tracked `.env` check, dependency audit) and, when the feature touches auth, PII, money, or webhooks, fills the one-page STRIDE table in `docs/CHECK.md` ([references/threat-model.md](references/threat-model.md)).
 
-Neither mode edits code. verify points failures at `/selcy-debug` or `/selcy-implement`; review reports findings for the engineer to fix.
+None of these modes edits application code. verify points failures at `/selcy-debug` or `/selcy-implement`; review and security report findings for the engineer to fix or log in `context/debt.md`.
 
 Green tests do not close a feature. A test suite proves the code does what the tests say; verify proves the tests say what the spec says.
 
@@ -21,13 +22,15 @@ First step, before reading anything. Look at what followed `/selcy-check`:
 
 - Starts with **verify** (or `run`) → verify mode, fully.
 - Starts with **review** → review mode, fully.
+- Starts with **security** → security mode, fully.
 - No mode word, or a feature name with no mode → do not guess, do not default. Show the options as plain text and stop:
 
 ```
 Which check do you want? Type one:
-  • verify  run the real app and prove the feature works against its spec
-  • review  a fresh model senior read of the diff, ranked findings
-  • both    verify first, then review
+  • verify    run the real app and prove the feature works against its spec
+  • review    a fresh model senior read of the diff, ranked findings
+  • security  secret scan, dependency audit, and 1-page threat model (auth/PII/money)
+  • both      verify first, then review
 ```
 
 Route on the typed word. Do not mix modes in one run; on `both`, verify first, then offer review.
@@ -149,6 +152,15 @@ blocks-close findings. This skill's verdict is never blocked by its own gate; th
 report simply separates what was observed from what was asserted, and the engineer
 reads the difference — because a close decided on an unverified claim is a close
 that will be reopened by a user.
+
+## security mode
+
+1. Run the deterministic scanner first (works offline with `--skip-dep-audit`, never prints raw secrets):
+   ```bash
+   python3 <skill-dir>/scripts/security-scan.py "<project-dir>" --write-check-md docs/CHECK.md
+   ```
+2. Treat any detected secret or tracked `.env` file as **blocks close** immediately. For dependency vulnerabilities at or above `--fail-on high`, upgrade if introduced by this feature or record a row in `context/debt.md` via `/selcy-debt`.
+3. Follow [references/threat-model.md](references/threat-model.md): if the feature touches auth, authorization, personal data (PII), payments/money, file uploads, or webhooks, fill the one-page STRIDE table in `docs/CHECK.md` naming concrete code controls or routing unmitigated gaps. Otherwise write one `n/a` line naming the reason.
 
 ## What this skill never does
 

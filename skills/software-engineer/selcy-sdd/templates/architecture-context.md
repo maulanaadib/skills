@@ -52,3 +52,18 @@ Rules:
 - **The budget is the permission to ship.** When the budget is spent, the next feature is not new functionality — it is reliability work. `testing-standards.md`'s Definition of Done ties here: a feature that pushes a service over its budget is not done, even when its tests are green.
 - **A breach is a postmortem trigger, not a dashboard color.** When a service goes under its SLO for the window, `selcy-debt`'s postmortem section is the artifact that results — the SLO is what gives that section its unit of impact.
 
+## Production Readiness Targets
+
+Set once in Stage 5c from `selcy-sdd/references/production-readiness.md` (write `n/a (<reason>)` for surfaces that do not apply, e.g. CLI-only or prototype tier):
+
+| Surface | Target / Policy | How Verified |
+| --- | --- | --- |
+| **Observability** | Structured logs (`request_id`, no PII/secrets), `/healthz`, alert sink | `/selcy-check verify`, `/selcy-deploy` |
+| **Performance budget** | p95 API latency, list pagination cap, Web LCP/INP/CLS (if UI) | `/selcy-check verify`, load/browser check |
+| **Accessibility** | WCAG 2.1 AA baseline (keyboard, labels, contrast, 390px) or `n/a` | `/selcy-check verify` |
+| **DB migrations** | Expand/contract additive-first + tested rollback or forward-fix plan | `/selcy-deploy` rollback audit |
+| **Feature flags** | Kill switch required for auth/billing/high-risk changes (tested OFF) | `/selcy-deploy` rollback audit |
+
+<PRODUCTION_READINESS_NOTES>
+
+

@@ -27,6 +27,8 @@ ORCH_SCRIPTS = REPO_ROOT / "skills" / "orchestrator" / "selcy-orchestrator" / "s
 RUNNER_PY = ORCH_SCRIPTS / "runner.py"
 VERIFY_GATE_PY = ORCH_SCRIPTS / "verify-gate.py"
 MILESTONE_GIT_PY = ORCH_SCRIPTS / "milestone-git.py"
+SECURITY_SCAN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-check" / "scripts" / "security-scan.py"
+GENERATE_CI_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-deploy" / "scripts" / "generate-ci.py"
 BENCHMARK_PY = REPO_ROOT / "tools" / "benchmark_collect.py"
 
 
@@ -465,6 +467,109 @@ class TestMilestoneGit(unittest.TestCase):
             main_sha = git(repo, "rev-parse", "main").stdout.strip()
             mile_sha = git(repo, "rev-parse", "milestone/m1-auth").stdout.strip()
             self.assertNotEqual(main_sha, mile_sha)
+
+
+class TestSecurityScan(unittest.TestCase):
+    def test_clean_repo_passes_and_ignores_example_files(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            init_git_repo(root)
+            (root / ".gitignore").write_text(".env\n.env.*\n!.env.example\n", encoding="utf-8")
+            (root / ".env.example").write_text("DATABASE_URL=postgres://user:examplepass123@localhost/db\n", encoding="utf-8")
+            (root / "app.py").write_text("import os\nKEY = os.environ.get('API_KEY')\n", encoding="utf-8")
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "chore: clean repo")
+
+            p = run_py(SECURITY_SCAN_PY, td, "--skip-dep-audit", "--builtin-only")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            doc = json.loads(p.stdout)
+            self.assertTrue(doc["ok"])
+            self.assertEqual(doc["secrets"], [])
+            self.assertEqual(doc["tracked_env_files"], [])
+
+    def test_catches_secrets_tracked_env_redacts_and_writes_check_md(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            init_git_repo(root)
+            # Construct synthetic secrets dynamically so this test file itself stays clean
+            fake_aws = "AKIA" + "IOSFODNN7EXAMPLE"
+            fake_jwt = "super_real_prod_signing_secret_987654"
+            (root / "config.py").write_text(
+                f'AWS = "{fake_aws}"\n'
+                f'jwt_secret = "{fake_jwt}"\n'
+                f'ignored = "{fake_aws}"  # selcy-ignore-secret\n',
+                encoding="utf-8",
+            )
+            (root / ".env").write_text("PORT=3000\n", encoding="utf-8")
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "feat: oops")
+
+            p = run_py(
+                SECURITY_SCAN_PY, td, "--skip-dep-audit", "--builtin-only",
+                "--write-check-md", "docs/CHECK.md",
+            )
+            self.assertEqual(p.returncode, 1)
+            # Raw secret values MUST NEVER appear in stdout or CHECK.md
+            self.assertNotIn(fake_aws, p.stdout)
+            self.assertNotIn(fake_jwt, p.stdout)
+            doc = json.loads(p.stdout)
+            self.assertFalse(doc["ok"])
+            self.assertEqual(len(doc["secrets"]), 2)
+            self.assertEqual(doc["tracked_env_files"], [".env"])
+            check_text = (root / "docs" / "CHECK.md").read_text(encoding="utf-8")
+            self.assertIn("## Security Scan Evidence", check_text)
+            self.assertIn("<REDACTED>", check_text)
+            self.assertNotIn(fake_aws, check_text)
+            self.assertNotIn(fake_jwt, check_text)
+
+
+class TestGenerateCI(unittest.TestCase):
+    def test_generates_node_ci_bundles_runnable_gates_and_refuses_overwrite(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, with_git=True)
+            (root / ".gitignore").write_text(".env\n", encoding="utf-8")
+            (root / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+            (root / "package.json").write_text(
+                json.dumps({"name": "demo", "scripts": {"lint": "eslint .", "typecheck": "tsc --noEmit", "test": "vitest run"}}),
+                encoding="utf-8",
+            )
+
+            # Dry run does not write files
+            p_dry = run_py(GENERATE_CI_PY, td, "--dry-run", "--codeowners", "alice")
+            self.assertEqual(p_dry.returncode, 0, p_dry.stdout + p_dry.stderr)
+            d_dry = json.loads(p_dry.stdout)
+            self.assertEqual((d_dry["stack"], d_dry["package_manager"]), ("node", "pnpm"))
+            self.assertEqual(d_dry["detected_steps"], ["Lint", "Typecheck", "Tests"])
+            self.assertFalse((root / ".github" / "workflows" / "ci.yml").exists())
+
+            # Real run writes workflow, CODEOWNERS, and standalone scripts/selcy/*
+            p_run = run_py(GENERATE_CI_PY, td, "--codeowners", "alice")
+            self.assertEqual(p_run.returncode, 0, p_run.stdout + p_run.stderr)
+            ci_yml = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+            self.assertIn("pnpm run lint", ci_yml)
+            self.assertIn("pnpm run typecheck", ci_yml)
+            self.assertIn("pnpm run test", ci_yml)
+            self.assertNotIn("pnpm run build", ci_yml)
+            self.assertIn("milestone/*", ci_yml)
+            self.assertIn("scripts/selcy/verify-gate.py", ci_yml)
+            self.assertIn("scripts/selcy/security-scan.py", ci_yml)
+            self.assertIn("/context/ @alice", (root / ".github" / "CODEOWNERS").read_text(encoding="utf-8"))
+
+            # Verify copied scripts run standalone inside the target repo!
+            p_vg = run_py(root / "scripts" / "selcy" / "verify-gate.py", td, "--mode", "bootstrap", cwd=root)
+            self.assertEqual(p_vg.returncode, 0, p_vg.stdout + p_vg.stderr)
+            p_ss = run_py(root / "scripts" / "selcy" / "security-scan.py", td, "--skip-dep-audit", "--builtin-only", cwd=root)
+            self.assertEqual(p_ss.returncode, 0, p_ss.stdout + p_ss.stderr)
+
+            # Second run without --force refuses overwrite
+            p_dup = run_py(GENERATE_CI_PY, td, "--codeowners", "alice")
+            self.assertEqual(p_dup.returncode, 1)
+            self.assertTrue(json.loads(p_dup.stdout)["exists"])
+
+            # With --force succeeds
+            p_force = run_py(GENERATE_CI_PY, td, "--codeowners", "alice", "--force")
+            self.assertEqual(p_force.returncode, 0, p_force.stdout)
 
 
 if __name__ == "__main__":

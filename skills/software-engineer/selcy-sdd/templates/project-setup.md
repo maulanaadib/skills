@@ -69,7 +69,9 @@ Rules:
 ## CI
 
 Write the workflow file that runs the checks Stage 5c chose, on the same
-trigger Stage 5c chose for deploys. `.github/workflows/ci.yml` for GitHub;
+trigger Stage 5c chose for deploys. `.github/workflows/ci.yml` for GitHub (you can
+scaffold this mechanically via `/selcy-deploy ci`, which also bundles portable
+copies of `verify-gate.py` and `security-scan.py` into `scripts/selcy/`);
 the equivalent pipeline file for another host, named in the handoff.
 
 <CI_WORKFLOW_STEPS>
@@ -110,9 +112,10 @@ The order is fixed:
 2. The first deploy, when Stage 5c put it here, succeeds and the URL responds.
 3. Lint and typecheck pass (`<LINT_COMMAND>`, `<TYPECHECK_COMMAND>`).
 4. Commit to the branch the bundle names. This is written, not asked:
-   - If the bundle's branch strategy is **trunk-based on `main`** — commit to `main`. Do not ask. The engineer already answered this at planning time, and asking again in an unattended build blocks every feature on a question that was settled.
+   - If the bundle's branch strategy is **milestone integration branches** (recommended default) — commit `00-project-setup` to `main` (or the initial milestone branch named at planning time) so every milestone can branch cleanly from a green scaffold.
    - If the bundle's branch strategy is **feature branches** — create `<BRANCH_NAME>` and commit there. Do not ask which one; the bundle named it.
-   - Only ask if the bundle names no branch strategy at all. Then ask once, as a decision panel: **`main`** (recommended for a solo build where `main` is the working branch) or **a new branch** (for example `develop` or `feature/<name>`, when the engineer wants review or keeps `main` deployable). Never commit silently, and never pick the branch without asking.
+   - If the bundle's branch strategy is **trunk-based on `main`** — commit to `main`. Do not ask. The engineer already answered this at planning time, and asking again in an unattended build blocks every feature on a question that was settled.
+   - Only ask if the bundle names no branch strategy at all. Then ask once, as a decision panel: **milestone integration branches + milestone PR** (recommended), **feature branch per PR**, or **trunk-based on `main`**. Never commit silently, and never pick the branch without asking.
 5. Commit the scaffold, the boilerplate cleanup, and the first deploy as one commit, not many: `<COMMIT_MESSAGE>`.
 6. Push to the chosen branch. Never force push.
 

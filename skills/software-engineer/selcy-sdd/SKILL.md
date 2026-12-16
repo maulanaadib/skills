@@ -51,7 +51,7 @@ Writes only these, all under `context/`:
 - `context/progress-tracker.md` (current phase, completed work, open questions, next steps)
 
 **Technical standards** (one concern each, so no feature spec rederives them)
-- `context/architecture-context.md` (stack, system boundaries, storage model, invariants)
+- `context/architecture-context.md` (stack, system boundaries, storage model, invariants, SLOs, and production readiness targets from [references/production-readiness.md](references/production-readiness.md))
 - `context/architecture-standards.md` (architecture style, module boundaries, when to split)
 - `context/security-standards.md` (auth, authorization, validation, secrets, compliance)
 - `context/error-handling.md` (error contract, logging, observability)
