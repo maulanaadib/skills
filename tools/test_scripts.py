@@ -241,6 +241,33 @@ class TestRunnerAdapter(unittest.TestCase):
                 self.assertTrue(doc["ok"])
                 self.assertTrue(doc["dry_run"])
 
+    def test_timeout_kills_child_and_recovers_session_id(self) -> None:
+        """Regression test from Round 3 benchmark: timeout must preserve partial stdout session_id."""
+        with tempfile.TemporaryDirectory() as td:
+            helper = pathlib.Path(td) / "slow_mock.py"
+            helper.write_text(
+                'import json, sys, time\n'
+                'print(json.dumps({"type":"step_start","sessionID":"ses_timeout123"}), flush=True)\n'
+                'time.sleep(10)\n',
+                encoding="utf-8",
+            )
+            code = (
+                "import importlib.util, sys\n"
+                f"spec = importlib.util.spec_from_file_location('r', r'{RUNNER_PY}')\n"
+                "r = importlib.util.module_from_spec(spec); spec.loader.exec_module(r)\n"
+                f"r.resolve_exe = lambda argv: [sys.executable, r'{helper}']\n"
+                f"sys.argv = ['runner.py','opencode','spawn','--project-dir',r'{td}','--prompt','hi','--timeout','1']\n"
+                "sys.exit(r.main())\n"
+            )
+            p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=20)
+            self.assertEqual(p.returncode, 124)
+            doc = json.loads(p.stdout)
+            self.assertFalse(doc["ok"])
+            self.assertEqual(doc["exit_code"], 124)
+            self.assertEqual(doc["session_id"], "ses_timeout123")
+            self.assertEqual(doc["session_id_source"], "json.sessionID")
+
 
 class TestVerifyGate(unittest.TestCase):
     def test_bootstrap_passes_and_catches_missing_manifest_file(self) -> None:

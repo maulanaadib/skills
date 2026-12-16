@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -304,19 +305,43 @@ def main() -> int:
     if real is None:
         print(json.dumps({**base, "ok": False, "exit_code": 127, "error": f"'{argv[0]}' not found on PATH"}))
         return 127
+    proc = subprocess.Popen(
+        real,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdin=subprocess.DEVNULL,
+    )
     try:
-        proc = subprocess.run(
-            real, cwd=cwd, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=a.timeout,
-            stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired:
-        print(json.dumps({**base, "ok": False, "exit_code": 124, "error": f"timed out after {a.timeout}s"}))
+        stdout, stderr = proc.communicate(timeout=a.timeout)
+    except subprocess.TimeoutExpired as exc:
+        partial_out = exc.output if isinstance(exc.output, str) else (exc.output.decode("utf-8", "replace") if exc.output else "")
+        partial_err = exc.stderr if isinstance(exc.stderr, str) else (exc.stderr.decode("utf-8", "replace") if exc.stderr else "")
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=15)
+        else:
+            proc.kill()
+        try:
+            tail_out, tail_err = proc.communicate(timeout=5)
+            partial_out += tail_out or ""
+            partial_err += tail_err or ""
+        except subprocess.TimeoutExpired:
+            pass
+        info = extract(a, partial_out, cwd)
+        print(json.dumps(
+            {**base, "ok": False, "exit_code": 124, "error": f"timed out after {a.timeout}s",
+             **info, "stderr_tail": partial_err[-800:]},
+            indent=2,
+        ))
         return 124
-    info = extract(a, proc.stdout, cwd)
+    info = extract(a, stdout, cwd)
     print(json.dumps(
         {**base, "ok": proc.returncode == 0, "exit_code": proc.returncode, **info,
-         "stderr_tail": proc.stderr[-800:]},
+         "stderr_tail": stderr[-800:]},
         indent=2,
     ))
     return proc.returncode
