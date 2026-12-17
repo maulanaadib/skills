@@ -188,6 +188,16 @@ def count_ledger_and_reviews(project_dir: pathlib.Path, nn: str | None) -> dict[
 
 CHECKBOX_OPEN_RE = re.compile(r"^\s*[-*]\s*\[\s\]", re.MULTILINE)
 CHECKBOX_DONE_RE = re.compile(r"^\s*[-*]\s*\[(?:x|X|n/a\b[^\]]*)\]", re.MULTILINE)
+REVIEWER_MODEL_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?(?:\*\*)?Reviewer[- ]Model(?:\s*:\s*(?:\*\*)?|\s*(?:\*\*)?\s*:)\s*(?:\*\*)?`?([^\s`*]+)`?",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+
+def extract_build_model(sections: dict[str, str]) -> str | None:
+    models_body = sections.get("Models", "")
+    m = re.search(r"^\s*(?:[-*]\s*)?build\s*:\s*`?([^\s`]+)`?", models_body, re.MULTILINE | re.IGNORECASE)
+    return m.group(1).strip() if m else None
 
 
 def check_definition_of_done(
@@ -198,6 +208,8 @@ def check_definition_of_done(
     *,
     review_scope: str = "feature",
     milestone: str | None = None,
+    build_model: str | None = None,
+    allow_same_model_review: bool = False,
 ) -> None:
     """Standing Definition of Done: standards list the items, the review must answer them all."""
     if review_scope == "defer":
@@ -241,10 +253,27 @@ def check_definition_of_done(
         )
         return
     block = ""
+    reviewer_models: list[str] = []
     for rev in reviews:
-        block += parse_sections(rev.read_text(encoding="utf-8", errors="replace")).get(
-            "Definition of Done", ""
-        ) + "\n"
+        rev_text = rev.read_text(encoding="utf-8", errors="replace")
+        m_rm = REVIEWER_MODEL_RE.search(rev_text)
+        if m_rm:
+            reviewer_models.append(m_rm.group(1).strip())
+        block += parse_sections(rev_text).get("Definition of Done", "") + "\n"
+    if build_model:
+        if not reviewer_models:
+            warnings.append(
+                f"Review provenance: no 'Reviewer-Model:' header found in review file(s) for feature {nn}"
+            )
+        elif all(rm.lower() == build_model.lower() for rm in reviewer_models):
+            if allow_same_model_review:
+                warnings.append(
+                    f"Single-model review allowed via --allow-same-model-review (Reviewer-Model == build model '{build_model}')"
+                )
+            else:
+                errors.append(
+                    f"DoD gate: review authored by build model '{build_model}' — fresh-eyes review requires a different model (pass --allow-same-model-review only for explicit single-model tests)"
+                )
     if not block.strip():
         errors.append(
             f"DoD gate: review for feature {nn} has no '## Definition of Done' section"
@@ -281,6 +310,11 @@ def main() -> int:
         help="Where DoD review evidence lives: per-feature (default), milestone review file, or deferred to milestone finish",
     )
     parser.add_argument("--milestone", help="Milestone slug when --review-scope milestone is used")
+    parser.add_argument(
+        "--allow-same-model-review",
+        action="store_true",
+        help="Explicitly allow Reviewer-Model == build model (for single-model tests; still emits a warning)",
+    )
     parser.add_argument(
         "--no-git",
         action="store_true",
@@ -438,6 +472,8 @@ def main() -> int:
                     warnings,
                     review_scope=args.review_scope,
                     milestone=args.milestone,
+                    build_model=extract_build_model(sections),
+                    allow_same_model_review=args.allow_same_model_review,
                 )
 
     counts = count_ledger_and_reviews(project_dir, nn)

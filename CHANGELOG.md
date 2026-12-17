@@ -4,6 +4,14 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.0.2] - 2026-12-17
+
+### Changed
+- **Risk-triggered `@selcy-test` in milestone mode (`selcy-orchestrator/SKILL.md`, `references/milestone-workflow.md`):** based on Round 3 Pilot Run 2 M8 telemetry (where an unconditional uncached `@selcy-test` session consumed 51.6% of total billable tokens with +0% M7 mutation gain), independent `@selcy-test` is now triggered only when builder tests miss critical invariants, Tests lens flags a gap, or brownfield code is modified.
+- **Production-scoped milestone review diff & `Reviewer-Model` gate (`selcy-check/SKILL.md`, `verify-gate.py`, `milestone-git.py`):** milestone reviews now inspect production code + migrations first (`':!test/**' ':!context/**'`) to prevent review timeouts on large test suites, stamp `Reviewer-Model: <id>` in `context/.reviews/*.md`, and mechanically fail `verify-gate.py` if `Reviewer-Model == build:` unless `--allow-same-model-review` is explicitly passed.
+- **Audit-hardened security & production readiness checklists (`review-personas.md`, `security-standards.md`, `production-readiness.md`):** added CSV/spreadsheet formula injection (CWE-1236) neutralization, defensive HTTP security headers (`nosniff`, `X-Frame-Options`/CSP), `Secure` cookie + no plaintext demo credentials in HTML, body-size stream abort (`413`), and graceful `SIGINT`/`SIGTERM` shutdown.
+- **OpenCode `--agent` flag support (`scripts/runner.py`):** forwards `--agent` on `opencode run` to bypass local plugin model overrides.
+
 ## [2.0.1] - 2026-12-17
 
 ### Fixed

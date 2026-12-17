@@ -83,6 +83,7 @@ def run_verify_gate(
     expected_branch: str | None = None,
     review_scope: str = "feature",
     milestone: str | None = None,
+    allow_same_model_review: bool = False,
 ) -> tuple[bool, dict]:
     cmd = [
         sys.executable, str(VERIFY_GATE), str(target_dir),
@@ -93,6 +94,8 @@ def run_verify_gate(
         cmd += ["--expected-branch", expected_branch]
     if milestone:
         cmd += ["--milestone", milestone]
+    if allow_same_model_review:
+        cmd += ["--allow-same-model-review"]
     p = subprocess.run(
         cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120
     )
@@ -351,7 +354,8 @@ def cmd_finish(a: argparse.Namespace) -> int:
     if not a.skip_gate and features:
         for nn in features:
             ok_g, doc_g = run_verify_gate(
-                cwd, nn, expected_branch=m_branch, review_scope="milestone", milestone=clean_slug
+                cwd, nn, expected_branch=m_branch, review_scope="milestone", milestone=clean_slug,
+                allow_same_model_review=bool(getattr(a, "allow_same_model_review", False)),
             )
             if not ok_g:
                 gate_failures.append({"feature": nn, "errors": doc_g.get("errors", [])})
@@ -476,6 +480,11 @@ def main() -> int:
     p_fin.add_argument("--tag", action="store_true")
     p_fin.add_argument("--open-pr", action="store_true")
     p_fin.add_argument("--draft", action="store_true")
+    p_fin.add_argument(
+        "--allow-same-model-review",
+        action="store_true",
+        help="Explicitly allow Reviewer-Model == build model during milestone DoD verification",
+    )
     p_fin.add_argument("--skip-gate", action="store_true")
     p_fin.set_defaults(func=cmd_finish)
 

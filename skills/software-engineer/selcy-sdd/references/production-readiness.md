@@ -9,6 +9,8 @@ Ties directly to `## Service level targets` in `architecture-context.md` and `er
 - [ ] **Structured logs** (JSON or key=value) on all critical paths: `ts`, `level`, `request_id`/`trace_id`, `route`/`job`, `duration_ms`, `status`/`error_code`.
 - [ ] **Zero PII or secrets in logs** — redact tokens, cookies, passwords, emails/phones where required.
 - [ ] **Health endpoint** (`/healthz` or `/readyz`) checks critical dependencies (DB connectivity, required env vars present) without leaking secrets.
+- [ ] **Graceful shutdown (`SIGINT`/`SIGTERM`)** closes HTTP listeners (draining in-flight requests) and flushes/closes DB handles cleanly instead of abrupt process exit.
+- [ ] **HTTP defense-in-depth**: sets `X-Content-Type-Options: nosniff`, `X-Frame-Options` / `Content-Security-Policy`, `Referrer-Policy`, `Secure` session cookies in production, and hard request-body size caps (`413` with immediate stream abort).
 - [ ] **Error & latency visibility** — unhandled exceptions and 5xx rates are captured and mapped to the service's SLO error budget (`selcy-debt` postmortem triggers on breach).
 - [ ] **Alerting destination named** (email, Slack/Discord/Telegram, or hosting monitor) for production targets — an alert nobody receives is not an alert.
 

@@ -28,7 +28,7 @@ Read the feature spec only (plus the data model it names). Walk each requirement
 
 **Question:** can an attacker, or a careless user, make this diff do harm?
 
-Read `security-standards.md`, then check: authentication before reads, authorization before mutations (including object-level access), validation at every trust boundary, injection (SQL, shell, template, path), secrets or PII in code and logs, error messages that leak internals, unsafe deserialization, and new dependencies (name, version, why). For each finding give the concrete input or request that triggers it. A theoretical weakness with no reachable path is a `nit`.
+Read `security-standards.md`, then check: authentication before reads, authorization before mutations (including object-level access), validation at every trust boundary, injection (SQL, shell, template, path, **CSV/spreadsheet formula injection on user-authored exports starting with `=`, `+`, `-`, `@`, `\t`, `\r`**), defensive HTTP security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options`/CSP) & `Secure` cookie flag in production, secrets or demo/admin credentials in code/HTML/logs, error messages that leak internals, request body size limits (`413` with stream abort), unsafe deserialization, and new dependencies (name, version, why). For each finding give the concrete input or request that triggers it. A theoretical weakness with no reachable path is a `nit`.
 
 ## Lens: Tests (only when the diff adds or changes tests, or changes behavior with none)
 

@@ -130,9 +130,9 @@ Check **both** exit code and output text:
     After each round, re-run the failing check and report in chat: what broke, which contract defined correct, what changed, and what re-ran green.
 - **Exit 0 with builder completion report:** claim, not proof → proceed to `B3`.
 
-### B3. Independent Review, Independent Test, and Six-Point Verification
+### B3. Independent Review, Risk-Triggered Test, and Six-Point Verification
 
-**Review cadence (M8 optimization):** in **milestone mode** (recommended default for multi-feature runs), merge each feature into `milestone/<slug>` with fast 0-token mechanical gates (`milestone-git.py merge-feature --defer-review`, which enforces clean tree, tracker `Completed`, `feat-<NN>` tag, zero forged `context/` diffs, and passing builder tests), then run **one** distinct-model `@selcy-test`, **one** distinct-model 4-lens + standing DoD `@selcy-check review milestone <slug>`, and `security-scan.py` across the integrated milestone diff before `milestone-git.py finish` (which mechanically enforces `--review-scope milestone`). This avoids burning ~25% of total tokens on redundant per-feature LLM reviews while catching cross-feature bugs at full depth. In **single-feature or trunk mode**, run `B3a` + `B3b` per feature with `--review-scope feature`.
+**Review & test cadence (M8 optimization):** in **milestone mode** (recommended default for multi-feature runs), merge each feature into `milestone/<slug>` with fast 0-token mechanical gates (`milestone-git.py merge-feature --defer-review`, which enforces clean tree, tracker `Completed`, `feat-<NN>` tag, zero forged `context/` diffs, and passing builder tests), then run **one** distinct-model 4-lens + standing DoD `@selcy-check review milestone <slug>` (scoped to production code + migrations first: `':!test/**' ':!context/**'`, stamping `Reviewer-Model:` so `verify-gate.py` rejects same-model self-reviews) and `security-scan.py` before `milestone-git.py finish`. Run a separate cold-context `@selcy-test` session only when **risk-triggered** (builder tests miss a `testing-standards.md` critical invariant, brownfield `/selcy-audit` or `/selcy-sdd change` touched legacy code, or the Tests lens requests extra regression coverage) — avoiding redundant cold-context test-only sessions that double token cost without increasing mutation kill rate. In **single-feature or trunk mode**, run `B3a` + `B3b` per feature with `--review-scope feature`.
 
 1. **B3a — Review (new session, `<review-model>` != `<build-model>`):** read `review:` and `test:` from `## Models` in `context/progress-tracker.md` (if blank, ask once and block — never fall back to `<build-model>` silently).
    ```bash
@@ -143,11 +143,11 @@ Check **both** exit code and output text:
    cd "<project-dir>" && opencode run --title "<prefix>-<NN>-<slug>-review" --model <review-model> --auto "@selcy-check review <NN>"
    ```
    *(For multi-feature parallel waves in trunk mode, run one wave-batched `<prefix>-w<N>-review` after wave builds + tests drain; see [references/scheduling-and-waves.md](references/scheduling-and-waves.md).)* Record the review session ID on the card.
-2. **B3b — Test (new session, `<test-model>`):**
+2. **B3b — Test (risk-triggered in milestone mode; new session on `<test-model>`):**
    ```bash
    cd "<project-dir>" && opencode run --title "<prefix>-<NN>-<slug>-test" --model <test-model> --auto "@selcy-test <NN>"
    ```
-   *(In milestone mode, run one consolidated `<prefix>-milestone-<slug>-test` session across the milestone branch before `B3a` review, or per-feature for high-risk money/auth slices.)* Record the test session ID on the card. Neither reviewer nor tester may edit implementation code.
+   *(In milestone mode, skip an unconditional cold `@selcy-test` pass when builder tests already pass `npm test` and cover all `testing-standards.md` critical invariants — let the Tests lens in `B3a` audit test quality and trigger `@selcy-test` only on uncovered critical invariants or brownfield changes.)* Record the test session ID on the card whenever run. Neither reviewer nor tester may edit implementation code.
 3. **B3c — Mechanical + Six-Source Judgment:** run:
    ```bash
    # Per-feature merge in milestone mode (0-token mechanical gate; DoD enforced at finish):

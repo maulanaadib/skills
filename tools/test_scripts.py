@@ -350,6 +350,37 @@ class TestVerifyGate(unittest.TestCase):
             self.assertEqual(p_forge.returncode, 1)
             self.assertTrue(any("forgery" in e.lower() for e in json.loads(p_forge.stdout)["errors"]))
 
+    def test_post_build_rejects_same_model_reviewer_unless_explicit(self) -> None:
+        """v2.0.2 governance gate: Reviewer-Model matching build: model must fail unless --allow-same-model-review."""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, dod_items=2)
+            (root / "context" / ".reviews").mkdir(parents=True)
+            (root / "context" / ".reviews" / "01-auth.md").write_text(
+                "**Reviewer-Model:** claude-sonnet\n\n## Findings\n\n[Spec] no findings\n\n"
+                "## Definition of Done\n\n- [x] Standing item 1\n- [x] Standing item 2\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                root,
+                completed="- `01-auth` — done",
+                models="build: claude-sonnet\nreview: gemini-pro\n",
+                extra_manifest="_`context/.reviews/` — exists — `/selcy-check review`_",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "feat(01): same-model review test")
+            git(root, "tag", "feat-01")
+
+            p_fail = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
+            self.assertEqual(p_fail.returncode, 1)
+            self.assertTrue(any("same-model review" in e.lower() or "build model" in e.lower() for e in json.loads(p_fail.stdout)["errors"]))
+
+            p_allow = run_py(
+                VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01", "--allow-same-model-review"
+            )
+            self.assertEqual(p_allow.returncode, 0, p_allow.stdout)
+            self.assertTrue(any("single-model review" in w.lower() for w in json.loads(p_allow.stdout)["warnings"]))
+
 
 class TestBenchmarkCollect(unittest.TestCase):
     def test_parses_completed_ignoring_dates(self) -> None:
