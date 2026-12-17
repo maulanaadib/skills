@@ -72,8 +72,8 @@ def init_git_repo(root: pathlib.Path) -> None:
     git(root, "config", "user.name", "SELCy Test")
 
 
-def write_tracker(root: pathlib.Path, *, completed: str = "", goal: str = "01-auth",
-                  models: str = "build: claude-sonnet\nreview: gemini-pro\n",
+def write_tracker(root: pathlib.Path, *, completed: str = "", next_up: str = "- `01-auth`",
+                  goal: str = "01-auth", models: str = "build: claude-sonnet\nreview: gemini-pro\n",
                   design: str = "", extra_manifest: str = "") -> None:
     text = f"""# Progress Tracker
 
@@ -99,7 +99,7 @@ None.
 
 ## Next Up
 
-- `01-auth`
+{next_up}
 
 ## Open Questions
 
@@ -630,6 +630,66 @@ class TestMilestoneGit(unittest.TestCase):
             main_sha = git(repo, "rev-parse", "main").stdout.strip()
             mile_sha = git(repo, "rev-parse", "milestone/m1-auth").stdout.strip()
             self.assertNotEqual(main_sha, mile_sha)
+
+    def test_parallel_worktree_tracker_auto_reconcile(self) -> None:
+        """Parallel wave worktrees editing context/progress-tracker.md simultaneously auto-reconcile cleanly."""
+        with tempfile.TemporaryDirectory() as td:
+            base_dir = pathlib.Path(td)
+            repo = base_dir / "app"
+            repo.mkdir()
+            write_min_project(repo, dod_items=2)
+            (repo / "context" / "feature-specs" / "02a-comments.md").write_text("# 02a\n\n## Goal\nComments\n", encoding="utf-8")
+            (repo / "context" / "feature-specs" / "02b-alerts.md").write_text("# 02b\n\n## Goal\nAlerts\n", encoding="utf-8")
+            write_tracker(
+                repo,
+                next_up="1. `02a-comments` — comments\n2. `02b-alerts` — alerts",
+                completed="- `01-auth` — done",
+            )
+            (repo / "src").mkdir()
+            (repo / "src" / "base.txt").write_text("base\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "chore: wave 2 base")
+
+            run_py(MILESTONE_GIT_PY, "start", "--project-dir", str(repo), "--milestone", "m2-par")
+            wt_a = base_dir / "wt-02a"
+            wt_b = base_dir / "wt-02b"
+            run_py(MILESTONE_GIT_PY, "feature-worktree", "--project-dir", str(repo), "--milestone", "m2-par",
+                   "--feature", "02a", "--slug", "comments", "--worktree-dir", str(wt_a))
+            run_py(MILESTONE_GIT_PY, "feature-worktree", "--project-dir", str(repo), "--milestone", "m2-par",
+                   "--feature", "02b", "--slug", "alerts", "--worktree-dir", str(wt_b))
+
+            # Both worktrees edit disjoint code files AND adjacent lines of progress-tracker.md
+            (wt_a / "src" / "comments.txt").write_text("comments\n", encoding="utf-8")
+            write_tracker(wt_a, next_up="1. `02b-alerts` — alerts", completed="- `01-auth` — done\n- `02a-comments` — done")
+            git(wt_a, "add", "-A")
+            git(wt_a, "commit", "-m", "feat(02a): comments")
+            git(wt_a, "tag", "feat-02a")
+
+            (wt_b / "src" / "alerts.txt").write_text("alerts\n", encoding="utf-8")
+            write_tracker(wt_b, next_up="1. `02a-comments` — comments", completed="- `01-auth` — done\n- `02b-alerts` — done")
+            git(wt_b, "add", "-A")
+            git(wt_b, "commit", "-m", "feat(02b): alerts")
+            git(wt_b, "tag", "feat-02b")
+
+            m1 = run_py(MILESTONE_GIT_PY, "merge-feature", "--project-dir", str(repo), "--milestone", "m2-par",
+                        "--feature", "02a", "--branch", "feat/02a-comments", "--worktree", str(wt_a), "--defer-review")
+            self.assertEqual(m1.returncode, 0, m1.stdout + m1.stderr)
+
+            m2 = run_py(MILESTONE_GIT_PY, "merge-feature", "--project-dir", str(repo), "--milestone", "m2-par",
+                        "--feature", "02b", "--branch", "feat/02b-alerts", "--worktree", str(wt_b), "--defer-review")
+            self.assertEqual(m2.returncode, 0, m2.stdout + m2.stderr)
+            d2 = json.loads(m2.stdout)
+            self.assertTrue(d2["ok"])
+            self.assertTrue(d2["tracker_auto_reconciled"])
+
+            merged_tracker = (repo / "context" / "progress-tracker.md").read_text(encoding="utf-8")
+            self.assertIn("`02a-comments`", merged_tracker)
+            self.assertIn("`02b-alerts`", merged_tracker)
+            self.assertNotIn("<<<<<<<", merged_tracker)
+            # Post-build gate must pass cleanly for both 02a and 02b on the merged milestone branch!
+            for fid in ("02a", "02b"):
+                pg = run_py(VERIFY_GATE_PY, str(repo), "--mode", "post-build", "--feature", fid, "--review-scope", "defer")
+                self.assertEqual(pg.returncode, 0, pg.stdout + pg.stderr)
 
     def test_milestone_deferred_review_enforced_at_finish(self) -> None:
         """M8 optimization: fast 0-token per-feature merges with DoD strictly enforced at milestone finish."""

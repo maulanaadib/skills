@@ -167,6 +167,106 @@ def cmd_feature_worktree(a: argparse.Namespace) -> int:
     }, 0)
 
 
+FEAT_ID_TOKEN_RE = re.compile(r"\b(\d{2}[a-z]?)(?=-|\b)")
+PLACEHOLDER_LINE_RE = re.compile(r"^\s*_?(?:none|none\s+yet)\.?\s*_?\s*$", re.I)
+
+
+def _split_tracker_sections(text: str) -> tuple[str, list[tuple[str, list[str]]]]:
+    lines = text.splitlines()
+    preamble: list[str] = []
+    sections: list[tuple[str, list[str]]] = []
+    cur_head: str | None = None
+    cur_body: list[str] = []
+    for ln in lines:
+        m = re.match(r"^##\s+(.+?)\s*$", ln)
+        if m:
+            if cur_head is None:
+                preamble = cur_body
+            else:
+                sections.append((cur_head, cur_body))
+            cur_head = m.group(1).strip()
+            cur_body = []
+        else:
+            cur_body.append(ln)
+    if cur_head is None:
+        preamble = cur_body
+    else:
+        sections.append((cur_head, cur_body))
+    return "\n".join(preamble).strip(), sections
+
+
+def _non_placeholder_lines(lines: list[str]) -> list[str]:
+    return [ln for ln in lines if ln.strip() and not PLACEHOLDER_LINE_RE.match(ln.strip())]
+
+
+def reconcile_tracker_conflict(cwd: pathlib.Path, feat_branch: str, msg: str) -> bool:
+    """Resolve ledger-only conflict when two parallel wave branches both updated context/progress-tracker.md."""
+    rc1, ours_txt, _ = git(cwd, "show", "HEAD:context/progress-tracker.md")
+    rc2, theirs_txt, _ = git(cwd, "show", f"{feat_branch}:context/progress-tracker.md")
+    if rc1 != 0 or rc2 != 0 or not ours_txt or not theirs_txt:
+        return False
+
+    preamble, ours_secs = _split_tracker_sections(ours_txt)
+    _, theirs_secs = _split_tracker_sections(theirs_txt)
+    theirs_map = {h: b for h, b in theirs_secs}
+
+    # 1. Union Completed entries across both parallel branches
+    ours_comp = _non_placeholder_lines(dict(ours_secs).get("Completed", []))
+    theirs_comp = _non_placeholder_lines(theirs_map.get("Completed", []))
+    merged_comp: list[str] = []
+    completed_ids: set[str] = set()
+    seen_lines: set[str] = set()
+    for ln in ours_comp + theirs_comp:
+        ids = FEAT_ID_TOKEN_RE.findall(ln)
+        norm = " ".join(ln.split())
+        if ids:
+            if all(fid in completed_ids for fid in ids):
+                continue
+            completed_ids.update(ids)
+        elif norm in seen_lines:
+            continue
+        seen_lines.add(norm)
+        merged_comp.append(ln)
+
+    out_chunks: list[str] = [preamble] if preamble else ["# Progress Tracker"]
+    for head, body in ours_secs:
+        t_body = theirs_map.get(head, [])
+        if head == "Completed":
+            sec_lines = merged_comp or ["_None yet._"]
+        elif head in ("Next Up", "In Progress"):
+            kept: list[str] = []
+            for ln in _non_placeholder_lines(body):
+                ids = FEAT_ID_TOKEN_RE.findall(ln)
+                if ids and ids[0] in completed_ids:
+                    continue
+                kept.append(ln)
+            sec_lines = kept or ["_None._"]
+        elif head in ("Current State", "Known Issues / Tech Debt", "Session Notes", "Design"):
+            merged_u: list[str] = []
+            seen_u: set[str] = set()
+            for ln in _non_placeholder_lines(body) + _non_placeholder_lines(t_body):
+                norm = " ".join(ln.split())
+                if norm not in seen_u:
+                    seen_u.add(norm)
+                    merged_u.append(ln)
+            sec_lines = merged_u or (body if any(x.strip() for x in body) else ["_None._"])
+        else:
+            sec_lines = [ln for ln in body]
+            while sec_lines and not sec_lines[0].strip():
+                sec_lines.pop(0)
+            while sec_lines and not sec_lines[-1].strip():
+                sec_lines.pop()
+        out_chunks.append(f"## {head}\n\n" + "\n".join(sec_lines))
+
+    tracker_file = cwd / "context" / "progress-tracker.md"
+    tracker_file.write_text("\n\n".join(out_chunks) + "\n", encoding="utf-8")
+    rc_add, _, _ = git(cwd, "add", "context/progress-tracker.md")
+    if rc_add != 0:
+        return False
+    rc_cm, _, _ = git(cwd, "commit", "-m", msg)
+    return rc_cm == 0
+
+
 def cmd_merge_feature(a: argparse.Namespace) -> int:
     cwd = pathlib.Path(a.project_dir).resolve()
     if not cwd.is_dir():
@@ -207,19 +307,23 @@ def cmd_merge_feature(a: argparse.Namespace) -> int:
 
     msg = f"merge({m_branch}): integrate {feat_branch}"
     rc_m, _, err_m = git(cwd, "merge", "--no-ff", feat_branch, "-m", msg)
+    tracker_auto_reconciled = False
     if rc_m != 0:
         _, conflicts_raw, _ = git(cwd, "diff", "--name-only", "--diff-filter=U")
-        conflicts = [c for c in conflicts_raw.splitlines() if c.strip()]
-        git(cwd, "merge", "--abort")
-        return emit({
-            "ok": False,
-            "action": "merge-feature",
-            "conflict": True,
-            "milestone_branch": m_branch,
-            "feature_branch": feat_branch,
-            "conflicting_files": conflicts,
-            "error": err_m or "merge conflict (merge aborted cleanly; block card via B4)",
-        }, 1)
+        conflicts = [c.strip().replace("\\", "/") for c in conflicts_raw.splitlines() if c.strip()]
+        if conflicts == ["context/progress-tracker.md"] and reconcile_tracker_conflict(cwd, feat_branch, msg):
+            tracker_auto_reconciled = True
+        else:
+            git(cwd, "merge", "--abort")
+            return emit({
+                "ok": False,
+                "action": "merge-feature",
+                "conflict": True,
+                "milestone_branch": m_branch,
+                "feature_branch": feat_branch,
+                "conflicting_files": conflicts,
+                "error": err_m or "merge conflict (merge aborted cleanly; block card via B4)",
+            }, 1)
 
     _, merge_sha, _ = git(cwd, "rev-parse", "HEAD")
     wt_removed = False
@@ -234,6 +338,7 @@ def cmd_merge_feature(a: argparse.Namespace) -> int:
         "milestone_branch": m_branch,
         "merged_branch": feat_branch,
         "merge_sha": merge_sha,
+        "tracker_auto_reconciled": tracker_auto_reconciled,
         "worktree_removed": wt_removed,
         "feature_branch_deleted": rc_del == 0,
     }, 0)
