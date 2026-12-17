@@ -4,6 +4,16 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-18
+
+### Added
+- **Mechanical parallel wave DAG planner (`selcy-orchestrator/scripts/wave-plan.py`):** parses `context/feature-specs/<NN[a-z]>-*.md` (`## Depends-On`, `## Touches`, `## Context Needed`), detects cycles, automatically serializes overlapping touched paths to eliminate merge conflicts, and outputs overlap-safe parallel worktree/subagent waves with per-worker context pointers.
+- **Unresolved `blocks-close` mechanical gate (`verify-gate.py`):** fails post-build / milestone finish verification if `context/.reviews/*.md` still carries any open `blocks close` finding (even when DoD checkboxes are ticked), closing the Run 3 edge case.
+
+### Changed
+- **2-Tier Progressive Read Order in `AGENTS.md` & `selcy-implement` (`selcy-sdd/templates/agents.md`, `templates/feature-spec.md`, `templates/change-spec.md`, `selcy-implement/SKILL.md`):** replaced mandatory 13-file context loading per feature with Tier-1 always-read (`AGENTS.md`, `progress-tracker.md`, single target spec) + Tier-2 surface-routed on-demand standards (`## Context Needed`), and forbade reading prior features' `test/*.test.js` suites during implementation to eliminate late-feature context compaction spirals observed in Round 3 Run 3 (`51.6%` of billable tokens).
+- **Compact Contract Budget & Atomic Issue Decomposition (`selcy-sdd/SKILL.md`, `selcy-implement/SKILL.md`, `references/scheduling-and-waves.md`):** capped standards files to concise tables (`<= 120` lines / `<= 45 KB` bundle) and lowered the atomic issue split bar to `> 8` `Check When Done` items or `> 2` disjoint surfaces (`04a-*`, `04b-*`, `04c-*`) for parallel wave dispatch.
+
 ## [2.0.2] - 2026-12-17
 
 ### Changed

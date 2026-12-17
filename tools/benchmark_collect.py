@@ -39,8 +39,8 @@ def completed_features(project: pathlib.Path) -> list[str]:
     text = tracker.read_text(encoding="utf-8", errors="replace")
     m = re.search(r"^##\s+Completed\s*$(.*?)(?=^##\s|\Z)", text, re.M | re.S)
     body = m.group(1) if m else ""
-    found = re.findall(r"`(\d{2})-[A-Za-z0-9._-]+`", body)
-    found += re.findall(r"^\s*[-*]\s*(?:feature\s+)?(\d{2})\b(?![-:]\d)", body, re.M | re.I)
+    found = re.findall(r"`(\d{2}[a-z]?)-[A-Za-z0-9._-]+`", body)
+    found += re.findall(r"^\s*[-*]\s*(?:feature\s+|issue\s+)?(\d{2}[a-z]?)\b(?![-:]\d)", body, re.M | re.I)
     return sorted(set(found))
 
 

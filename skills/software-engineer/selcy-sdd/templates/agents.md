@@ -8,25 +8,33 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 <!-- END:nextjs-agent-rules -->
 
-## Application Building Context
+## Application Building Context (Progressive Read Order)
 
-Read the following files in order before implementing or making any architectural decision:
+Do **not** load every file in `context/` on every task. Follow the 2-tier read order so build sessions stay fast, focused, and below compaction limits:
 
-1. `context/product-context.md` — the why: problem, users, success metrics, non goals
-2. `context/project-overview.md` — the what: product definition, goals, features, and scope
-3. `context/architecture-context.md` — system structure, boundaries, storage model, and invariants
-4. `context/architecture-standards.md` — architecture style, module boundaries, when to split
-5. `context/security-standards.md` — auth, authorization, validation, secrets, compliance
-6. `context/error-handling.md` — error contract, logging, observability
-7. `context/testing-standards.md` — test pyramid, what is tested first, definition of done
-8. `context/data-model.md` — canonical entities, indexes, migration rules
-9. `context/ui-context.md` — theme, colors, typography, canvas design, and component conventions
-10. `context/code-standards.md` — implementation rules and conventions
-11. `context/ai-workflow-rules.md` — development workflow, scoping rules, and delivery approach
-12. `context/progress-tracker.md` — current phase, completed work, open questions, and next steps
-13. `context/debt.md` — pre-existing bugs and per-module gotchas, each with an owning feature. Run `/selcy-debt <module>` before touching that module
+### Tier 1 — Always read (3 files, every build)
+1. `AGENTS.md` (this file — navigation map and contract precedence)
+2. `context/progress-tracker.md` (current phase, completed work, open questions, next up)
+3. The **single target spec** `context/feature-specs/<NN>-*.md` (never read other feature specs)
 
-Update `context/progress-tracker.md` after each meaningful implementation change. The feature spec's `## Progress Tracker` section names the exact fields to touch.
+*(Also check `context/debt.md` filtered to the modules named in the spec's `## Touches` if `context/debt.md` exists.)*
+
+### Tier 2 — On-demand standards (read ONLY the rows matching the spec's `## Context Needed` or touched surfaces)
+
+| If the spec touches… | Read only this file |
+| --- | --- |
+| Stack, env vars, runtime invariants, or SLOs | `context/architecture-context.md` |
+| New modules, folder layout, or cross-module calls | `context/architecture-standards.md` |
+| Auth, roles, input validation, secrets, headers, or CSV/file exports | `context/security-standards.md` |
+| HTTP error envelope, status codes, or structured logging | `context/error-handling.md` |
+| Tests or Definition of Done | `context/testing-standards.md` |
+| SQLite/DB tables, columns, indexes, or migrations | `context/data-model.md` |
+| HTML, CSS, responsive layout, or client JS | `context/ui-context.md` |
+| Language/formatting/naming conventions | `context/code-standards.md` |
+| Branch/commit/workflow rules (if not stated in spec) | `context/ai-workflow-rules.md` |
+| Product motivation / non-goals (planning or scope questions only) | `context/product-context.md`, `context/project-overview.md` |
+
+**Never** read unrelated `test/*.test.js` files from earlier features during implementation (read `test/helpers.*` only if reusing a test harness). Update `context/progress-tracker.md` after each feature lands per its `## Progress Tracker` section.
 
 `context/debt.md`, `context/.reviews/`, `context/debug-log.md`, `context/glossary.md`, and (in multi-developer team mode) `context/status/` are bundle files that do not exist until the loop first needs them: `debt.md` is written by `/selcy-debt`, `.reviews/` by `/selcy-check review`, `debug-log.md` by `/selcy-debug`, `glossary.md` when shared domain terms must be pinned down across chats, and `status/` when parallel developers record per-feature status without tracker merge conflicts. All of them are listed ahead of time in the tracker's `## Context Bundle State` section. A `context/.reviews/<feature>.md` there means a review round already ran on that feature — read it before re-reviewing. A `context/debug-log.md` entry means a bug on this codebase was already investigated and its rejected hypotheses recorded — read it before re-probing the same symptom.
 
@@ -34,8 +42,8 @@ Update `context/progress-tracker.md` after each meaningful implementation change
 
 This project is built one feature at a time, one chat at a time. That is deliberate.
 
-- **One feature spec per chat.** Never two. If a change spans two features, split it, or open a second chat.
-- **Start a chat** by naming the feature spec file, or running `/selcy-implement <feature>`. The builder reads this file first, then the context files above, then that one spec.
+- **One feature or atomic issue spec per chat/worker.** Never two. If a feature spans multiple disjoint surfaces (e.g., reporting API, background job, and UI), split it into atomic issue specs (`04a-*`, `04b-*`, `04c-*`) with disjoint `## Touches` so parallel wave workers can execute them concurrently without merge conflicts.
+- **Start a chat** by naming the spec file, or running `/selcy-implement <feature>`. The builder reads Tier 1 (`AGENTS.md`, `progress-tracker.md`, target spec), then ONLY the Tier 2 standards listed in `## Context Needed`.
 - **End a chat** by updating `context/progress-tracker.md` per the spec's `## Progress Tracker` section. If it is not written there, the next chat does not know it happened.
 - **A mistake in one chat must not touch another feature.** That is the whole point of the split. If a fix turns out to cross a boundary, stop and say so instead of editing the other feature's scope.
 

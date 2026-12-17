@@ -4,6 +4,21 @@
 
 <ONE_TO_THREE_SENTENCE_GOAL>
 
+## Context Needed
+
+<!-- Exact subset of context/ files required for this spec (Tier 2 on-demand list from AGENTS.md). Builders read ONLY these plus AGENTS.md and progress-tracker.md. -->
+<CONTEXT_FILES_LIST>
+
+## Touches
+
+<!-- Disjoint files/directories this spec creates or edits (used by scripts/wave-plan.py to schedule parallel workers without merge conflicts). -->
+<TOUCHED_PATHS_LIST>
+
+## Depends-On
+
+<!-- `none` or comma-separated spec IDs (e.g., `00, 01`) that must merge before this spec starts. -->
+<DEPENDS_ON_IDS>
+
 ## Design
 
 <DESIGN_BULLETS_OR_PARAGRAPHS>

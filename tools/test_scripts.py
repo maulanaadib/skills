@@ -27,6 +27,7 @@ ORCH_SCRIPTS = REPO_ROOT / "skills" / "orchestrator" / "selcy-orchestrator" / "s
 RUNNER_PY = ORCH_SCRIPTS / "runner.py"
 VERIFY_GATE_PY = ORCH_SCRIPTS / "verify-gate.py"
 MILESTONE_GIT_PY = ORCH_SCRIPTS / "milestone-git.py"
+WAVE_PLAN_PY = ORCH_SCRIPTS / "wave-plan.py"
 SECURITY_SCAN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-check" / "scripts" / "security-scan.py"
 GENERATE_CI_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-deploy" / "scripts" / "generate-ci.py"
 BENCHMARK_PY = REPO_ROOT / "tools" / "benchmark_collect.py"
@@ -380,6 +381,106 @@ class TestVerifyGate(unittest.TestCase):
             )
             self.assertEqual(p_allow.returncode, 0, p_allow.stdout)
             self.assertTrue(any("single-model review" in w.lower() for w in json.loads(p_allow.stdout)["warnings"]))
+
+    def test_post_build_rejects_unresolved_blocks_close_even_with_ticked_dod(self) -> None:
+        """v2.1.0 gate: open blocks-close findings must fail post-build even if DoD boxes are checked."""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, dod_items=2)
+            (root / "context" / ".reviews").mkdir(parents=True)
+            rev = root / "context" / ".reviews" / "01-auth.md"
+            rev.write_text(
+                "**Reviewer-Model:** gemini-pro\n\n"
+                "### Blocks close\n\n"
+                "1. **Hidden CSV button** — `public/index.html:15`.\n"
+                "   - **Status: OPEN — NOT RESOLVED.**\n\n"
+                "## Definition of Done\n\n- [x] Standing item 1\n- [x] Standing item 2\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                root,
+                completed="- `01-auth` — done",
+                extra_manifest="_`context/.reviews/` — exists — `/selcy-check review`_",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "feat(01): open blocker")
+            git(root, "tag", "feat-01")
+
+            p_fail = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
+            self.assertEqual(p_fail.returncode, 1)
+            self.assertTrue(any("blocks-close" in e.lower() for e in json.loads(p_fail.stdout)["errors"]))
+
+            rev.write_text(
+                "**Reviewer-Model:** gemini-pro\n\n"
+                "### Blocks close\n\n"
+                "1. **Hidden CSV button (fixed)** — `public/index.html:15`.\n"
+                "   - **Status: RESOLVED.**\n\n"
+                "## Definition of Done\n\n- [x] Standing item 1\n- [x] Standing item 2\n",
+                encoding="utf-8",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "fix(01): mark blocker resolved")
+            p_ok = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout)
+
+
+class TestWavePlan(unittest.TestCase):
+    def test_parallel_disjoint_issues_overlap_serialization_and_pending_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            specs = root / "context" / "feature-specs"
+            specs.mkdir(parents=True)
+            (specs / "00-setup.md").write_text(
+                "# 00 Setup\n\n## Depends-On\nnone\n\n## Touches\n- `package.json`\n- `src/db/`\n",
+                encoding="utf-8",
+            )
+            (specs / "04a-summary-csv.md").write_text(
+                "# 04a Summary CSV\n\n## Context Needed\n- `context/security-standards.md`\n\n"
+                "## Depends-On\n00\n\n## Touches\n- `src/summary/`\n- `src/expenses/csv.js`\n",
+                encoding="utf-8",
+            )
+            (specs / "04b-overdue.md").write_text(
+                "# 04b Overdue\n\n## Context Needed\n- `context/data-model.md`\n\n"
+                "## Depends-On\n00\n\n## Touches\n- `src/reminders/`\n- `migrations/004_overdue.sql`\n",
+                encoding="utf-8",
+            )
+            (specs / "04c-ui.md").write_text(
+                "# 04c UI\n\n## Context Needed\n- `context/ui-context.md`\n\n"
+                "## Depends-On\n00\n\n## Touches\n- `public/`\n",
+                encoding="utf-8",
+            )
+            (specs / "04d-summary-overlap.md").write_text(
+                "# 04d Overlap\n\n## Depends-On\n00\n\n## Touches\n- `src/summary/extra.js`\n",
+                encoding="utf-8",
+            )
+            write_tracker(root, completed="- `00-setup` — done")
+
+            p = run_py(WAVE_PLAN_PY, td, "--pending-only", "--concurrency", "4", "--milestone", "m1-kasdesk")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            doc = json.loads(p.stdout)
+            self.assertTrue(doc["ok"])
+            self.assertEqual(doc["scheduled_issues"], 4)
+            # Wave 1 must pack 04a, 04b, 04c in parallel while serializing 04d due to src/summary/ overlap!
+            w1_ids = [x["id"] for x in doc["waves"][0]["issues"]]
+            w2_ids = [x["id"] for x in doc["waves"][1]["issues"]]
+            self.assertEqual(w1_ids, ["04a", "04b", "04c"])
+            self.assertEqual(w2_ids, ["04d"])
+            self.assertTrue(doc["waves"][0]["parallel"])
+            self.assertEqual(len(doc["serialized_overlaps"]), 1)
+            self.assertEqual(doc["waves"][0]["issues"][0]["context_needed"], ["context/security-standards.md"])
+
+    def test_cycle_detection_exits_nonzero(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            specs = root / "context" / "feature-specs"
+            specs.mkdir(parents=True)
+            (specs / "01-a.md").write_text("# 01 A\n\n## Depends-On\n02\n", encoding="utf-8")
+            (specs / "02-b.md").write_text("# 02 B\n\n## Depends-On\n01\n", encoding="utf-8")
+            p = run_py(WAVE_PLAN_PY, td)
+            self.assertEqual(p.returncode, 1)
+            doc = json.loads(p.stdout)
+            self.assertFalse(doc["ok"])
+            self.assertEqual(doc["cycle_candidates"], ["01", "02"])
 
 
 class TestBenchmarkCollect(unittest.TestCase):

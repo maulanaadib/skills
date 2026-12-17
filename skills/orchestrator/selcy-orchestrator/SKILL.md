@@ -183,7 +183,7 @@ Include the feature number, block kind, verbatim question/error, relevant sessio
 
 ## Scheduling
 
-Features form a DAG scheduled in waves with git worktree fan-out (`../wt-<NN>`) and `--no-ff` fan-in merges. Read **[references/scheduling-and-waves.md](references/scheduling-and-waves.md)** before running parallel waves or hybrid mode, and **[references/milestone-workflow.md](references/milestone-workflow.md)** (using `scripts/milestone-git.py`) when grouping features onto a milestone integration branch (`milestone/<slug>`) that stops at one human-reviewed PR into `main`.
+Features and atomic issues (`04a-*`, `04b-*`, `04c-*`) form a DAG scheduled in waves with git worktree fan-out (`../wt-<NN>`) and `--no-ff` fan-in merges. Compute overlap-safe parallel waves mechanically before spawning workers with `python3 <skill-dir>/scripts/wave-plan.py "<project-dir>" --pending-only --concurrency 2`, then read **[references/scheduling-and-waves.md](references/scheduling-and-waves.md)** for parallel worktree/subagent waves and **[references/milestone-workflow.md](references/milestone-workflow.md)** (`scripts/milestone-git.py`) for milestone branches (`milestone/<slug>`) stopping at one human-reviewed PR into `main`.
 
 ## Common Rationalizations
 

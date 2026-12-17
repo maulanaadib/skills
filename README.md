@@ -260,7 +260,7 @@ It turns one feature spec into working code. Nothing else in the bundle is in sc
 **What it does, in order:**
 
 1. Reads `progress-tracker.md`, resolves the feature, says which one and how.
-2. Reads `AGENTS.md` at the project root and follows its read order exactly, then the one feature spec. It does **not** read other feature specs.
+2. Reads `AGENTS.md` at the project root (2-tier progressive routing map), `context/progress-tracker.md`, the **one** target feature/issue spec, and **only** the Tier-2 standards files named in its `## Context Needed` (skipping unrelated standards and other features' test suites to stay fast and avoid context compaction). It never reads other feature specs.
 3. **The input coverage gate.** Before writing any code, it enumerates every value the build must produce and checks each against the bundle for a named source. Any required value with no named source is an owed decision, and it stops and asks rather than inventing.
 4. Builds, treating the standards files as contracts and verifying non-trivial third-party APIs against the installed version's types or versioned docs (never from memory). A feature may add to standards, never relax them. If a spec contradicts a standards file, the standards file wins.
 5. Runs the spec's `## Check When Done`, then lint, typecheck, and tests.
@@ -488,7 +488,7 @@ The loop is deliberately one feature per chat, and a human opening a new chat pe
 
 1. A `context/` bundle exists in the project directory — written by `/selcy-sdd`, reverse-engineered by `/selcy-audit`, or carrying a change spec from `/selcy-sdd change`. Any of the three doors works.
 2. `context/progress-tracker.md` names a current goal that is a feature spec in `context/feature-specs/`.
-3. A supported runner (`opencode`, `claude`, `agy`, `codex`, or `gemini`) is on PATH and can run in the project directory. Delegation goes through `scripts/runner.py` (`opencode`, `claude`, and `agy` verified live; `codex` and `gemini` documented-only until probed). Milestone integration branches and PR summaries go through `scripts/milestone-git.py`.
+3. A supported runner (`opencode`, `claude`, `agy`, `codex`, or `gemini`) is on PATH and can run in the project directory. Delegation goes through `scripts/runner.py` (`opencode`, `claude`, and `agy` verified live; `codex` and `gemini` documented-only until probed), parallel overlap-safe issue waves are planned mechanically by `scripts/wave-plan.py`, and milestone integration branches / PR summaries go through `scripts/milestone-git.py`.
 4. The kanban toolset is enabled on the Hermes profile.
 
 It never creates a bundle, never edits the feature list, and never runs `/selcy-sdd`, `/selcy-audit`, or `/selcy-sdd change`. If the bundle is missing, that is a human decision about what to build.

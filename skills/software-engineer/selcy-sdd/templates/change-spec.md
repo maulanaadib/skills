@@ -4,6 +4,21 @@
 
 <ONE_TO_THREE_SENTENCE_GOAL_OF_THE_CHANGE>
 
+## Context Needed
+
+<!-- Exact subset of context/ files required for this change (Tier 2 on-demand list from AGENTS.md). -->
+<CONTEXT_FILES_LIST>
+
+## Touches
+
+<!-- Disjoint files/directories this change edits or creates (used by scripts/wave-plan.py for overlap-safe parallel dispatch). -->
+<TOUCHED_PATHS_LIST>
+
+## Depends-On
+
+<!-- `none` or comma-separated spec IDs that must merge before this change starts. -->
+<DEPENDS_ON_IDS>
+
 ## What This Changes
 
 Per surface, the status quo and the new state. Written so the delta is visible without diffing the code.

@@ -194,6 +194,51 @@ REVIEWER_MODEL_RE = re.compile(
 )
 
 
+def find_unresolved_blockers(rev_text: str) -> list[str]:
+    """Detect unresolved blocks-close findings in a review report.
+
+    Catches both inline lens bullets (`- [Spec] blocks close ...`) and entries under
+    `### Blocks close`, ignoring negated statements (`zero/0/no blocks close`) and
+    findings explicitly marked fixed/resolved.
+    """
+    unresolved: list[str] = []
+    lines = rev_text.splitlines()
+    in_blocks_section = False
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if re.match(r"^#{2,3}\s+blocks[- ]close\b", stripped, re.I):
+            in_blocks_section = True
+            continue
+        if re.match(r"^#{1,3}\s+", stripped):
+            in_blocks_section = False
+            continue
+        if in_blocks_section:
+            if not stripped or re.match(r"^(?:none\.?|no\s+(?:unresolved\s+)?blocks[- ]close\b)", stripped, re.I):
+                continue
+            if re.match(r"^(?:[-*]|\d+\.)\s+", stripped):
+                # Inspect this item plus any indented continuation status lines immediately below it
+                window = stripped
+                for nxt in lines[idx + 1 : idx + 6]:
+                    if re.match(r"^(?:[-*]|\d+\.)\s+|^#{1,3}\s+", nxt.strip()):
+                        break
+                    window += " " + nxt.strip()
+                if re.search(r"\b(?:fixed|resolved)\b", window, re.I) and not re.search(
+                    r"\b(?:not\s+resolved|status:\s*open|still\s+open)\b", window, re.I
+                ):
+                    continue
+                unresolved.append(stripped[:140])
+            continue
+        if re.search(r"^\s*(?:[-*]|\d+\.)\s*(?:\*\*)?(?:\[[A-Za-z]+\]\s*)?blocks[- ]close\b", line, re.I):
+            if re.search(r"\b(?:zero|0|no)\s+blocks[- ]close\b", line, re.I):
+                continue
+            if re.search(r"\((?:fixed|resolved)\)|\bstatus:\s*(?:fixed|resolved)\b", line, re.I) and not re.search(
+                r"\b(?:not\s+resolved|status:\s*open)\b", line, re.I
+            ):
+                continue
+            unresolved.append(stripped[:140])
+    return unresolved
+
+
 def extract_build_model(sections: dict[str, str]) -> str | None:
     models_body = sections.get("Models", "")
     m = re.search(r"^\s*(?:[-*]\s*)?build\s*:\s*`?([^\s`]+)`?", models_body, re.MULTILINE | re.IGNORECASE)
@@ -254,12 +299,19 @@ def check_definition_of_done(
         return
     block = ""
     reviewer_models: list[str] = []
+    open_blockers: list[str] = []
     for rev in reviews:
         rev_text = rev.read_text(encoding="utf-8", errors="replace")
         m_rm = REVIEWER_MODEL_RE.search(rev_text)
         if m_rm:
             reviewer_models.append(m_rm.group(1).strip())
+        open_blockers.extend(find_unresolved_blockers(rev_text))
         block += parse_sections(rev_text).get("Definition of Done", "") + "\n"
+    if open_blockers:
+        errors.append(
+            f"Review gate: {len(open_blockers)} unresolved blocks-close finding(s) in review for feature {nn} "
+            f"(first: {open_blockers[0]})"
+        )
     if build_model:
         if not reviewer_models:
             warnings.append(

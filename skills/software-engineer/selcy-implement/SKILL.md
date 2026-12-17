@@ -47,15 +47,18 @@ Read `context/progress-tracker.md` first. Then:
 - Feature already Completed and this is not a `rework` → warn, and ask whether to rework or pick another.
 - Otherwise → proceed, and say in one line which feature you resolved and how.
 
-### Step 1: Load the bundle
+### Step 1: Load the bundle (Progressive / Selective Read)
 
-Read `AGENTS.md` at the project root and follow its read order exactly: it lists the context files in the order a builder needs them. Then read the one feature spec.
+Read `AGENTS.md` at the project root, `context/progress-tracker.md`, and the **single target spec** first (Tier 1). Then read **only** the Tier 2 standards files listed in the spec's `## Context Needed` (or matching the surfaces the spec touches in `AGENTS.md`'s routing table — e.g., skip `ui-context.md` on pure backend features, skip `product-context.md` / `project-overview.md` unless a scope question arises). Do not blindly read all 13 files in `context/` on every feature: unnecessary context reads trigger early context compaction and slow down builds.
 
 **Where it lives matters.** The read order is at the **project root**, not under `context/`, because that is the file agents auto-load. If you find a `context/AGENTS.md` instead, read it — it is a bundle from before the root convention, and the bundle is still the bundle — but say so in one line, because that project needs the one-time move `/selcy-sdd` documents.
 
-**Read `context/debt.md` for the modules this feature touches, before you build.** `debt.md` is a bundle file the read order names: it holds pre-existing bugs and per-module gotchas, each owned by a feature or module. Before writing code, list the modules the spec's `## Named services and surfaces` names, then check `debt.md` for each — `selcy-debt <module>` is the filtered read. A gotcha recorded there was paid for by an earlier chat; not reading it means paying for it again. If `debt.md` does not exist yet, say so in one line and continue — nothing is owed, the ledger is just empty. Never fix a row while building: it is out of scope, and `/selcy-debt` is what records it.
+**Read `context/debt.md` for the modules this feature touches, before you build.** `debt.md` is a bundle file the read order names: it holds pre-existing bugs and per-module gotchas, each owned by a feature or module. Before writing code, list the modules the spec's `## Touches` / `## Named services and surfaces` names, then check `debt.md` for each — `selcy-debt <module>` is the filtered read. A gotcha recorded there was paid for by an earlier chat; not reading it means paying for it again. If `debt.md` does not exist yet, say so in one line and continue — nothing is owed, the ledger is just empty. Never fix a row while building: it is out of scope, and `/selcy-debt` is what records it.
 
-Do not read other feature specs. They are out of scope, and reading them invites scope creep.
+**Strict anti-compaction read rules:**
+- Do **not** read other feature specs. They are out of scope, and reading them invites scope creep.
+- Do **not** read other features' `test/*.test.js` files before implementing — read `test/helpers.*` only if reusing shared fixtures, and read only the existing `src/` files named in `## Touches` or directly imported by this feature.
+- Do **not** spend multiple turns probing tool/shell quirks in temporary directories when the standard test/runtime command is already settled in `package.json` or `context/testing-standards.md`.
 
 The standards files (architecture, security, error handling, testing, data model) are contracts. A feature may add to them, never relax them. If a spec contradicts a standards file, the standards file wins, and you say so rather than building the contradiction.
 
@@ -128,7 +131,7 @@ Also owed, without enumerating:
 - **A permission or ownership rule (who may read or mutate what)**,
 - **Money or timezone handling, if the bundle never settled the rule and this feature touches it.**
 
-**Too big for one run.** A spec with more than ~12 `## Check When Done` items, or one whose tests span 3+ distinct domains (unit + community E2E + product E2E + integrations), will not fit in one build session — the builder will thrash, and the run fails late and expensively. If the spec crosses either threshold, **stop before writing code** and say so: name the threshold crossed, and route back to `/selcy-sdd specs <feature>` to split it into 2–3 specs each under the limit. This is not a refusal to build; it is the gate catching a planning problem at the cheapest moment. A spec already under the thresholds builds normally.
+**Too big for one run.** A spec with more than ~8 `## Check When Done` items, or one whose surfaces span 3+ independent domains (e.g., reporting API + background job + full web UI), will not fit cleanly in one build session — the builder will hit context compaction and thrash late and expensively. If the spec crosses either threshold, **stop before writing code** and route back to `/selcy-sdd specs <feature>` to split it into 2–3 atomic issue specs (`04a-*`, `04b-*`, `04c-*`) with disjoint `## Touches` so parallel wave workers can build them concurrently. This is not a refusal to build; it is the gate catching a planning problem at the cheapest moment. A spec already under the thresholds builds normally.
 
 **Design reference wins.** If the feature spec names a `## Design Reference`
 (`design/NN-*.md` + `design/NN-<slug>-ref.html` + PNG from `/selcy-design`, or a

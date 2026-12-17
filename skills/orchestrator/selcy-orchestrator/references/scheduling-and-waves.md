@@ -9,12 +9,19 @@ The feature list is a **DAG**, not a FIFO queue. Independent features build conc
 
 **Invariant across both modes:** every build, review, and test stage is still an external `opencode run` invoking `@selcy-implement <NN>`, `@selcy-check review <NN>`, or `@selcy-test <NN>` (or `/` prefix). Never replace a skill delegation with a hand-written spec summary in hybrid mode — doing so strips `@selcy-implement`'s mechanical input-coverage gate, and running review inside the orchestrator's own chat shares the orchestrator's blind spots.
 
-## DAG Edges and Overlap Serialization
+## DAG Edges, Atomic Issues, and Mechanical Overlap Serialization
 
-An edge `A -> B` (`B` declares `## Depends-On: A`) means **`B` cannot start until `A` is verified and merged into `main`**. Features declaring `Depends-On: none` enter Wave 1. Never invent edges from list order alone.
+An edge `A -> B` (`B` declares `## Depends-On: A`) means **`B` cannot start until `A` is verified and merged into the integration branch**. Features or atomic issue specs (`04a-summary-csv.md`, `04b-overdue-reminders.md`, `04c-web-ui.md`) declaring `Depends-On: none` enter Wave 1. Never invent edges from list order alone.
 
-**Module/file overlap forces serialization even without `Depends-On`:**
-Two features whose specs name the same module, database migration directory, lockfile, route file, or shared config under `## Named services and surfaces` must **never** run in parallel. `@selcy-sdd` adds overlap edges at freeze time; if an unlinked overlap slips through, detect it before wave fan-out (using a read-only scout if needed), serialize the two features, and record why on the card.
+**Compute waves mechanically with [wave-plan.py](../scripts/wave-plan.py) (0 tokens, overlap-safe):**
+```bash
+python3 <skill-dir>/scripts/wave-plan.py "<project-dir>" --pending-only --concurrency 2 --milestone m1-slug
+```
+
+`wave-plan.py` reads `## Depends-On`, `## Touches`, and `## Context Needed` across `context/feature-specs/*.md`, detects dependency cycles, **automatically serializes any two specs whose `## Touches` files or directory prefixes collide** (preventing merge conflicts before spawning workers), and outputs exact per-worker context pointers.
+
+**Context-pointer dispatch (never duplicate the whole bundle):**
+When fanning out a parallel wave across isolated worktree workers or host subagents (`../wt-<NN>`), pass each worker **only a pointer** — its worktree path, branch `feat/<NN>-<slug>`, and `@selcy-implement <NN>`. Inside the worktree, Tier-1/Tier-2 `AGENTS.md` routing loads only `AGENTS.md`, `progress-tracker.md`, the single issue spec, and the standards listed under `## Context Needed` — keeping each parallel worker compact and immune to late-session compaction spirals.
 
 ## Waves and Concurrency Limit
 
