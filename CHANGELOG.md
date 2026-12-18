@@ -4,6 +4,20 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-18
+
+### Added
+- **First-class Impeccable integration & no-MCP prototyping backend (`selcy-design/references/impeccable-backend.md`, `selcy-design/SKILL.md`, `check-design-artifact.py`):** integrated **[Impeccable](https://github.com/pbakaus/impeccable)** (Apache-2.0, zero-account `npx impeccable install`) as the recommended `design backend: impeccable-prototype` whenever Open Design MCP is unavailable, bridging SELCy's ratified `context/ui-context.md` tokens with Impeccable's four Surface Modes (`Operate`, `Persuade`, `Read`, `Experience`), `craft-floor.md` bans, 24 steering/critique playbooks (`polish`, `bolder`, `quieter`, `distill`, `layout`, `adapt`, `clarify`, `critique`, `audit`), and automated 63-rule `impeccable detect --json` scanning (`--with-impeccable`, `--strict-impeccable`, `--skip-impeccable`).
+- **HTML table column parity, favicon, and prototype budget checks (`selcy-design/scripts/check-design-artifact.py`):** added stdlib `TableColumnAuditParser` (`table_column_mismatch`) to reject mockups where `<tbody>` rows emit more `<td>` cells than `<thead>` columns (preventing Round 5's 303px hidden-`<td>` desktop table regression from reaching `/selcy-implement`), plus `<link rel="icon">` console-404 hygiene and `> 30 KB` prototype bloat warnings.
+- **Round 5 regression tests (`tools/test_scripts.py`):** added 2 new test suites verifying indented sub-bullet blocker resolution, table-column mismatch detection, favicon/size warnings, and mocked `impeccable detect --json` CLI parsing (`28/28` tests passing).
+
+### Fixed
+- **Indented sub-bullet blocker parser bug (`selcy-orchestrator/scripts/verify-gate.py`):** updated `find_unresolved_blockers()` and `count_review_findings()` to inspect top-level findings (`indent < 2`) together with their indented continuation sub-bullets (`indent >= 2`), eliminating false-positive blocker failures on `- **Resolution (<sha>):**` sub-bullets nested under already-`RESOLVED` findings while preserving detection of `OPEN — NOT RESOLVED` items.
+
+### Changed
+- **Compact prototype budget (`selcy-design/references/static-html-fallback.md`, `impeccable-backend.md`):** codified Round 5's empirical `~200–350` lines (`<= 25 KB`) budget per `-ref.html` screen (`19 KB` completed in 1 turn / `5.3 min` vs `54 KB` taking 4 turns / `24.2 min`).
+- **Parallel-safe test isolation guard (`selcy-test/SKILL.md`, `selcy-implement/SKILL.md`):** explicitly forbade overwriting or mutating tracked production files under `src/` or `public/` in-place during tests (even with `after()` cleanup hooks); inject isolated temp fixture directories instead.
+
 ## [2.2.0] - 2026-12-18
 
 ### Added

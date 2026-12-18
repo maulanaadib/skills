@@ -19,7 +19,7 @@ Supporting protocols loaded on demand during Phase B of `selcy-orchestrator`.
 
 ### Gate 2: Prototype Hand-Back and Engineer Approval
 
-When `@selcy-design <NN>` finishes (with `check-design-artifact.py` exiting `0`), send the hand-back reply listing the feature name, every PNG + `-ref.html` path (one per line), the backend (`open-design`, `open-design-windows`, or `static-html-fallback`), any Open Design `previewUrl`, and: *"Design complete for feature NN; the builder has not run yet."*
+When `@selcy-design <NN>` finishes (with `check-design-artifact.py` exiting `0`), send the hand-back reply listing the feature name, every PNG + `-ref.html` path (one per line), the backend (`open-design`, `open-design-windows`, `impeccable-prototype`, or `static-html-fallback`), any Open Design `previewUrl`, and: *"Design complete for feature NN; the builder has not run yet."*
 
 - **Interactive host session:** the engineer already received the PNGs live in chat during generation; queue the builder behind the hand-back unless the engineer pauses it.
 - **Headless CLI runner:** the engineer has **not** seen the artifacts inside the headless session yet. Hold the card with comment *"waiting for design approval on feature NN"* and **do not spawn `@selcy-implement <NN>` until the engineer approves**. Silence is never approval.

@@ -344,6 +344,7 @@ Keep it short. It is a handoff, not a summary of the project.
 
 - Exiting cleanly with an implementation plan/analysis instead of working code and a real observed run.
 - Skipping `Check When Done` commands or committing with red tests, failing lint/typecheck, or uncommitted `context/` edits.
+- Writing tests that overwrite or mutate tracked production files under `src/` or `public/` in-place (breaks parallel test runners and risks corrupting the repo on abort — inject temp fixture directories instead).
 - Committing directly to `main` when the bundle chose milestone integration branches (`milestone/<slug>` + `feat/<NN>`).
 
 ## Verification

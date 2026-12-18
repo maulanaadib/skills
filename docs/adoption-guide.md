@@ -18,7 +18,7 @@ Once a project grows past ~3 features or spans multiple chats, introduce the `co
 
 - **New small app / MVP:** run `/selcy-sdd lite` once, then build feature by feature in fresh chats with `/selcy-implement <NN>` → `/selcy-check review` → `/selcy-test`.
 - **Existing brownfield app:** run `/selcy-audit` once to reverse-engineer `context/` from real code, then use `/selcy-sdd change` before any multi-file refactor.
-- **UI-heavy product:** pick *design-first* during `/selcy-sdd` and run `/selcy-design <NN>` before `/selcy-implement <NN>` (uses Open Design MCP, or `static-html-fallback` if Open Design is not installed).
+- **UI-heavy product:** pick *design-first* during `/selcy-sdd` and run `/selcy-design <NN>` before `/selcy-implement <NN>` (uses Open Design MCP, **`impeccable-prototype`** via [Impeccable](https://github.com/pbakaus/impeccable) when no MCP is available, or zero-dependency `static-html-fallback`).
 
 **Success signal:** fresh chats stop reinventing error shapes, auth rules, or library APIs mid-build.
 

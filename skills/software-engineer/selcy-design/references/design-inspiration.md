@@ -8,6 +8,10 @@ Curated reference sources mapped to concrete UI design questions. Before generat
 
 Local reference clones (when installed on the host) live under `$SELCY_DESIGN_REFS`, `$HERMES_DESIGN_REFS`, or `~/.hermes/profiles/selcy/cache/design-refs/<repo-name>`. Bundled Magic UI component specs ship directly with this skill under `magicui-components/` ([magicui-components/README.md](magicui-components/README.md)).
 
+### `impeccable` (`pbakaus/impeccable`, Apache-2.0) — craft floor, steering vocabulary & 63-rule detector
+First-class design-director companion (`npx impeccable install`, `https://github.com/pbakaus/impeccable`) providing surface modes (`Operate`, `Persuade`, `Read`, `Experience`), `craft-floor.md` bans, 24 steering/review playbooks (`polish`, `bolder`, `quieter`, `distill`, `layout`, `adapt`, `clarify`, `critique`, `audit`), and a zero-LLM 63-rule anti-slop & WCAG AA contrast detector (`impeccable detect --json`).
+- **Use when:** prototyping without Open Design MCP (`impeccable-prototype`, see [impeccable-backend.md](impeccable-backend.md)) or auditing any screen's contrast, typography, and layout hierarchy.
+
 ### `awesome-design-md` (VoltAgent) — page anatomy & block composition
 Breaks common page types (landing, pricing, dashboard, settings, footer, testimonials) into their constituent functional blocks (hero, CTA hierarchy, comparison table, status cards, scroll cadence).
 - **Use when:** starting a page type and deciding which structural blocks belong on the screen and in what order.

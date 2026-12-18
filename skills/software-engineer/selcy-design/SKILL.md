@@ -1,14 +1,14 @@
 ---
 name: selcy-design
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, AskUserQuestion
-description: "Generates per-feature UI mockups through Open Design MCP from a feature spec's ## Design Reference and context/ui-context.md tokens, enforcing anti-slop and reference-pattern gates, linking design/NN-<slug>-ref.html, capturing PNG screenshots, and writing design/NN-<slug>.md. Use before /selcy-implement whenever a feature spec carries a ## Design Reference, or run /selcy-design full once upfront for batch whole-surface design on a stable data model."
+description: "Generates per-feature UI mockups through Open Design MCP, Impeccable (impeccable-prototype when no MCP is available), or static-html-fallback from a feature spec's ## Design Reference and context/ui-context.md tokens, enforcing mechanical anti-slop, table-structure, and reference-pattern gates, linking design/NN-<slug>-ref.html, capturing PNG screenshots, and writing design/NN-<slug>.md. Use before /selcy-implement whenever a feature spec carries a ## Design Reference, or run /selcy-design full once upfront for batch whole-surface design on a stable data model."
 ---
 
 # selcy-design — Design Worker for the SELCy Loop
 
 ## Overview
 
-The visual-contract half of a UI feature. `/selcy-sdd` writes the spec; this skill produces the approved mockup in Open Design MCP; `/selcy-implement` builds to that visual contract. By default, design runs **per feature inside the loop** so each screen reflects real data-model feedback from earlier builds rather than going stale upfront.
+The visual-contract half of a UI feature. `/selcy-sdd` writes the spec; this skill produces the approved mockup (via Open Design MCP, **Impeccable** when no Open Design MCP is available, or zero-dependency static HTML); `/selcy-implement` builds to that visual contract. By default, design runs **per feature inside the loop** so each screen reflects real data-model feedback from earlier builds rather than going stale upfront.
 
 ## When to Use
 
@@ -31,28 +31,36 @@ The visual-contract half of a UI feature. `/selcy-sdd` writes the spec; this ski
 
 Every check below reports what was inspected, what was observed on disk or in the MCP session, and the resulting decision. "Assumed available" is an unrun check.
 
-### 1. Backend Gate — Open Design MCP (Primary) or Explicit Static HTML Fallback
+### 1. Backend Gate — Open Design MCP, Impeccable Prototype (No-MCP), or Static HTML Fallback
 
-This skill's primary backend is **Open Design via MCP** — either on a Windows/desktop MCP host (**Backend B**, `open-design-windows`) or a Linux/macOS daemon with MCP connected (**Backend C**, `open-design`). Read [references/open-design-backend.md](references/open-design-backend.md) for the full MCP protocol and [references/open-design-known-gotchas.md](references/open-design-known-gotchas.md) when troubleshooting runs. For environments without Open Design MCP, an explicit engineer-approved **Static HTML Prototype fallback** (`static-html-fallback`) is supported via [references/static-html-fallback.md](references/static-html-fallback.md).
+This skill supports a clear backend hierarchy so teams can ship high-craft visual contracts with or without an MCP server:
+- **Open Design via MCP (`open-design` on Linux/macOS or `open-design-windows` on Windows):** dedicated MCP mockup generator — read [references/open-design-backend.md](references/open-design-backend.md) and [references/open-design-known-gotchas.md](references/open-design-known-gotchas.md).
+- **Impeccable Prototype (`impeccable-prototype`, recommended when no Open Design MCP is available):** local, zero-account design-director workflow powered by **[Impeccable](https://github.com/pbakaus/impeccable)** (Apache-2.0 — surface modes, craft floor, 24 steering commands, and 63-rule `impeccable detect` scanner) — read [references/impeccable-backend.md](references/impeccable-backend.md).
+- **Static HTML Fallback (`static-html-fallback`):** zero-dependency self-contained HTML prototype governed by SELCy's built-in rules and `scripts/check-design-artifact.py` when neither Open Design MCP nor Impeccable is installed — read [references/static-html-fallback.md](references/static-html-fallback.md).
 
 1. **If `design backend:` is already in `context/ui-context.md`:**
    - Value is `open-design` or `open-design-windows` → verify `mcp__open_design__list_projects` responds, then use it verbatim.
+   - Value is `impeccable-prototype` → verify Impeccable skill/CLI availability and follow [references/impeccable-backend.md](references/impeccable-backend.md), labeling every `design/NN-*.md` with `design backend: impeccable-prototype`.
    - Value is `static-html-fallback` → follow [references/static-html-fallback.md](references/static-html-fallback.md) and label every `design/NN-*.md` with `design backend: static-html-fallback`.
-   - Value is `pen` or `pen.dev` (retired Backend A) → **stop and re-ask**. Tell the engineer `pen.dev` is retired, run detection below, ask for confirmation, and update the line via `/selcy-sync` (never silently swap).
-2. **If `design backend:` is not yet recorded:** detect the OS (`Linux`, `macOS`, or `Windows` including `MINGW*`/`MSYS*`) and test whether `mcp__open_design__list_projects` responds:
-   - Linux / macOS + MCP responds → propose `open-design` (`(recommended)`).
-   - Windows + MCP responds → propose `open-design-windows` (`(recommended)`).
-   - MCP missing or unresponsive on any OS → **stop and present three explicit options** (never degrade silently): (a) start or install Open Design MCP (see `Step C0` in [references/open-design-backend.md](references/open-design-backend.md) for the port `7456` proxy check on Windows), (b) opt into **`static-html-fallback`** ([references/static-html-fallback.md](references/static-html-fallback.md)) so self-contained token-bound HTML prototypes and PNG screenshots are still produced with full gates, or (c) choose **`DECLINED`** mode below. Never silently fabricate `design/NN-*.md` pretending Open Design ran.
+   - Value is `pen` or `pen.dev` (retired legacy backend) → **stop and re-ask**. Tell the engineer `pen.dev` is retired, run detection below, ask for confirmation, and update the line via `/selcy-sync` (never silently swap).
+2. **If `design backend:` is not yet recorded:** detect the OS (`Linux`, `macOS`, or `Windows` including `MINGW*`/`MSYS*`), test whether `mcp__open_design__list_projects` responds, and check whether Impeccable is installed (`.agents/skills/impeccable`, `~/.agents/skills/impeccable`, `~/.claude/skills/impeccable`, or `impeccable` on `PATH`):
+   - Linux / macOS + Open Design MCP responds → propose `open-design` (`(recommended)`).
+   - Windows + Open Design MCP responds → propose `open-design-windows` (`(recommended)`).
+   - Open Design MCP missing or unresponsive on any OS → **stop and present explicit options** (never degrade silently):
+     (a) **`impeccable-prototype`** (`(recommended when no Open Design MCP)`) — use [references/impeccable-backend.md](references/impeccable-backend.md) (install in one command with `npx impeccable install` if not yet present) for craft-floor prototyping, responsive PNGs, and 63-rule `impeccable detect` verification,
+     (b) start or install Open Design MCP (see `Step C0` in [references/open-design-backend.md](references/open-design-backend.md) for the port `7456` proxy check on Windows),
+     (c) opt into zero-dependency **`static-html-fallback`** ([references/static-html-fallback.md](references/static-html-fallback.md)), or
+     (d) choose **`DECLINED`** mode below. Never silently fabricate `design/NN-*.md` pretending Open Design ran.
    Ask once per project, then record `design backend: <value>` in `context/ui-context.md`.
 
-**`DECLINED` mode (engineer explicitly skips design on an available backend):** allowed only when the engineer chooses it intentionally. Write `design/NN-<slug>.md` titled `DECLINED — design skipped, no frame to compare against` stating who declined, when, and why; leave artifact and quality-bar fields empty (never fill template boilerplate claiming gates ran); and surface plainly in the handoff that `/selcy-check review` will have **no reference frame** for render verification on this feature.
+**`DECLINED` mode (engineer explicitly skips design):** allowed only when the engineer chooses it intentionally. Write `design/NN-<slug>.md` titled `DECLINED — design skipped, no frame to compare against` stating who declined, when, and why; leave artifact and quality-bar fields empty (never fill template boilerplate claiming gates ran); and surface plainly in the handoff that `/selcy-check review` will have **no reference frame** for render verification on this feature.
 
-### 2. Quality-Bar Gate (Companion Skills or Portable Mechanical Baseline)
+### 2. Quality-Bar Gate (Impeccable, Companion Skills, or Portable Mechanical Baseline)
 
 Check which UI quality-bar skills are installed in the active agent profile before Step 2:
-- **Full companion profile:** `antislop`, `antislop-ui`, `antislop-layoutmobile` (for `390px` frames), `antislop-copywriting`, and `ui-ux-pro-max` (queried via `<ui-ux-pro-max-dir>/scripts/search.py --domain <style|color|chart|ux|typography|gsap> "<query>"` for 4.5:1 contrast, 44px+ touch targets, palettes, font pairings, and motion).
-- **Equivalent installed UI skill (e.g. `impeccable`):** load its design/critique guidance alongside the mechanical gate below and record `quality bar: companion (<skill-name>) + check-design-artifact.py` in `design/NN-<slug>.md`.
-- **Portable built-in baseline (no companion UI skills installed):** do **not** claim companion profile coverage; proceed only with the engineer's acknowledgement (or when running headless `static-html-fallback`), apply the Visual Identity & Anti-Slop rules in this file directly, enforce `scripts/check-design-artifact.py` mechanically after generation, and record `quality bar: built-in + check-design-artifact.py` in `design/NN-<slug>.md`.
+- **Impeccable (`https://github.com/pbakaus/impeccable`, recommended):** load `<impeccable-dir>/reference/craft-floor.md` + matching surface mode (`Operate`, `Persuade`, `Read`, `Experience`), run `scripts/check-design-artifact.py --with-impeccable` (63 deterministic rules including WCAG AA contrast), use Impeccable steering verbs (`polish`, `bolder`, `quieter`, `distill`, `layout`, `adapt`, `clarify`, `critique`, `audit`), and record `quality bar: companion (impeccable) + check-design-artifact.py` in `design/NN-<slug>.md`.
+- **Legacy companion profile:** `antislop`, `antislop-ui`, `antislop-layoutmobile` (for `390px` frames), `antislop-copywriting`, and `ui-ux-pro-max` (queried via `<ui-ux-pro-max-dir>/scripts/search.py --domain <style|color|chart|ux|typography|gsap> "<query>"`).
+- **Portable built-in baseline (no companion UI skills installed):** do **not** claim companion coverage; proceed only with the engineer's acknowledgement (or headless `static-html-fallback`), apply the Visual Identity & Anti-Slop rules in this file directly, enforce `scripts/check-design-artifact.py` mechanically, and record `quality bar: built-in + check-design-artifact.py` in `design/NN-<slug>.md`.
 
 ### 3. Reference Shelf Gate
 
@@ -83,7 +91,10 @@ If invoked as `/selcy-design full`, stop here and follow [references/batch-mode-
 
 1. Confirm `context/feature-specs/NN-<name>.md` carries `## Design Reference`. If absent → stop cleanly; this feature needs no design pass.
 2. Run the three **Pre-Generation Gates** above.
-3. Read [references/open-design-backend.md](references/open-design-backend.md). If `open-design project id:` is not yet recorded in `context/ui-context.md` → run **Step 1 (Design Kickoff)** first. Otherwise proceed directly to **Step 2**.
+3. Route by ratified `design backend:`:
+   - `impeccable-prototype` → follow [references/impeccable-backend.md](references/impeccable-backend.md) (Steps `I0–I5`).
+   - `static-html-fallback` → follow [references/static-html-fallback.md](references/static-html-fallback.md).
+   - `open-design` or `open-design-windows` → read [references/open-design-backend.md](references/open-design-backend.md). If `open-design project id:` is not yet recorded in `context/ui-context.md` → run **Step 1 (Design Kickoff)** first; otherwise proceed directly to **Step 2**.
 
 ### Step 1: Design Kickoff (Once per Project)
 
@@ -100,16 +111,16 @@ If invoked as `/selcy-design full`, stop here and follow [references/batch-mode-
 4. **Reference Gate (post-run):** read the generated HTML via `get_artifact(project: "<projectId>", entry: "<artifactPaths[0]>")` and verify mechanically that the pre-declared component or layout pattern actually appears in the markup (cite where it appears). If missing, iterate with a new `start_run` naming the discrepancy (up to 2 fix rounds; report any remaining gap as an owed decision at handoff without silently editing HTML).
 5. **Post-Run Anti-Slop & Contract Gate (mechanical check):** after linking `-ref.html`, capturing PNGs, and writing `design/NN-<slug>.md`, run:
    ```bash
-   python3 <skill-dir>/scripts/check-design-artifact.py "<project-dir>" --feature <NN>
+   python3 <skill-dir>/scripts/check-design-artifact.py "<project-dir>" --feature <NN> --strict-tokens [--with-impeccable]
    ```
-   The script mechanically enforces zero demo JS dialogs (`alert(`, `prompt(`, `confirm(`), zero emoji UI icons in visible markup, zero unratified indigo/violet/purple defaults (`#6366f1`, `#8b5cf6`, `indigo-*`, `violet-*`, `purple-*`) absent from `context/ui-context.md`, zero placeholder copy (`Lorem ipsum`, `John Doe`, `Acme Corp`), zero bare generic CTAs (`Click here`, `Submit`, `Learn more`), zero external framework CDNs in `static-html-fallback`, token alignment against `context/ui-context.md`, all seven required fields in `design/NN-<slug>.md`, valid `design backend:`, and `.png` screenshot presence.
-   On any violation in Open Design mode, re-run `start_run` pointing at the exact violation (max 2 fix rounds; report any residual item as an owed decision at handoff; never hand-edit Open Design HTML). In `static-html-fallback` mode, fix the prototype HTML directly and re-run `scripts/check-design-artifact.py` until exit `0`.
-6. **Cross-breakpoint consistency check:** compare shared fields and controls across desktop (`1360px`), mobile (`390px`), and tablet (`820px`) artifacts; regenerate (or update fallback CSS) to fix accidental drift before handoff.
-7. **Link `-ref.html` and capture PNG screenshots (`Step C5`):** run `python3 <skill-dir>/scripts/link-design-artifact.py` for each screen to create `design/NN-<slug>-ref.html` and `design/NN-<slug>.png` (use `--screenshot-only` for in-place `static-html-fallback` files or secondary breakpoint screenshots), then update `design/<project>-ref.html` so the project index lists every designed screen accurately.
+   The script mechanically enforces zero demo JS dialogs (`alert(`, `prompt(`, `confirm(`), zero emoji UI icons in visible markup, zero unratified indigo/violet/purple defaults (`#6366f1`, `#8b5cf6`, `indigo-*`, `violet-*`, `purple-*`) absent from `context/ui-context.md`, zero placeholder copy (`Lorem ipsum`, `John Doe`, `Acme Corp`), zero bare generic CTAs (`Click here`, `Submit`, `Learn more`), zero external framework CDNs in local prototype modes, balanced `<table>` `<thead>`/`<tbody>` column counts, `<link rel="icon">` console hygiene, compact prototype size budget (`<= 25 KB`), token alignment against `context/ui-context.md`, all seven required fields in `design/NN-<slug>.md`, valid `design backend:`, `.png` screenshot presence, and optional 63-rule `impeccable detect --json` auditing (auto-enabled for `impeccable-prototype`).
+   On any violation in Open Design mode, re-run `start_run` pointing at the exact violation (max 2 fix rounds; report any residual item as an owed decision at handoff; never hand-edit Open Design HTML). In `impeccable-prototype` or `static-html-fallback` mode, fix the prototype HTML directly and re-run `scripts/check-design-artifact.py` until exit `0`.
+6. **Cross-breakpoint consistency check:** compare shared fields and controls across desktop (`1360px`), mobile (`390px`), and tablet (`820px`) artifacts; regenerate (or update local prototype CSS) to fix accidental drift before handoff.
+7. **Link `-ref.html` and capture PNG screenshots (`Step C5`):** run `python3 <skill-dir>/scripts/link-design-artifact.py` for each screen to create `design/NN-<slug>-ref.html` and `design/NN-<slug>.png` (use `--screenshot-only` for in-place `impeccable-prototype` / `static-html-fallback` files or secondary breakpoint screenshots), then update `design/<project>-ref.html` so the project index lists every designed screen accurately.
 
 ### Step 3: Write `design/NN-<slug>.md` and Update Tracker
 
-Write `design/NN-<slug>.md` starting with `design backend: <open-design|open-design-windows|static-html-fallback>` and `quality bar: <companion (...) | built-in> + check-design-artifact.py`, containing every required field:
+Write `design/NN-<slug>.md` starting with `design backend: <open-design|open-design-windows|impeccable-prototype|static-html-fallback>` and `quality bar: <companion (impeccable|...) | built-in> + check-design-artifact.py`, containing every required field:
 - **Frame index:** screen names, breakpoints, `artifactCount`, and `artifactPaths` from `get_run`.
 - **Tokens used:** hex colors, fonts, and radii from `context/ui-context.md` (any newly proposed token must be flagged for `/selcy-sync`, never edited into `ui-context.md` silently).
 - **Intentional cross-breakpoint differences:** each responsive layout difference and its rationale.
@@ -133,7 +144,7 @@ Delivery is never automatic — end every run with an explicit handoff message:
 
 | Excuse | Reality |
 | --- | --- |
-| "Open Design MCP is down, so I'll silently hand-write `-ref.html` and pretend Open Design ran." | Silent substitution creates a counterfeit visual contract that `/selcy-implement` and `/selcy-check` misread. Stop and ask the engineer to either fix MCP or explicitly ratify `design backend: static-html-fallback` ([references/static-html-fallback.md](references/static-html-fallback.md)). |
+| "Open Design MCP is down, so I'll silently hand-write `-ref.html` and pretend Open Design ran." | Silent substitution creates a counterfeit visual contract that `/selcy-implement` and `/selcy-check` misread. Stop and ask the engineer to either fix MCP, ratify `design backend: impeccable-prototype` ([references/impeccable-backend.md](references/impeccable-backend.md)), or ratify `design backend: static-html-fallback` ([references/static-html-fallback.md](references/static-html-fallback.md)). |
 | "`start_run` is taking 8 minutes with unchanged file mtime; it must be hung, so I'll `cancel_run`." | Open Design runs take 5–30 minutes while the inner agent builds layout/CSS. Check `events.jsonl` growth and keep polling every 30–60s. |
 | "There's just one `alert()` in the generated HTML; I'll patch the file directly with `Edit`." | Never hand-edit Open Design artifacts. Enforce fixes via a follow-up `start_run` naming the exact violation so the Open Design project state stays authoritative. |
 | "I'll count `../../` by hand or hardcode a Playwright Chromium build number for the screenshot." | Directory depth and Playwright revisions change across hosts and updates. Always use `scripts/link-design-artifact.py`. |
@@ -153,13 +164,13 @@ Delivery is never automatic — end every run with an explicit handoff message:
 
 Confirm before closing the chat:
 
-- [ ] `context/ui-context.md` records `design backend:` (`open-design`, `open-design-windows`, or engineer-approved `static-html-fallback`) and `open-design project id:` (when using Open Design MCP).
-- [ ] Every screen in `## Design Reference` (including requested `390px` / `820px` breakpoints) succeeded in Open Design MCP under the single `projectId`.
-- [ ] Reference Gate and `scripts/check-design-artifact.py` both passed (`ok: true`, exit `0`) on the linked `-ref.html` and `design/NN-<slug>.md`, with any residual items disclosed.
-- [ ] `design/NN-<slug>-ref.html` and `design/NN-<slug>.png` exist via `scripts/link-design-artifact.py`, and `design/<project>-ref.html` is updated.
+- [ ] `context/ui-context.md` records `design backend:` (`open-design`, `open-design-windows`, `impeccable-prototype`, or `static-html-fallback`) and `open-design project id:` (when using Open Design MCP).
+- [ ] Every screen in `## Design Reference` (including requested `390px` / `820px` breakpoints) succeeded on the ratified backend.
+- [ ] Reference Gate and `scripts/check-design-artifact.py` (with `--with-impeccable` when Impeccable is installed) both passed (`ok: true`, exit `0`) on the linked `-ref.html` and `design/NN-<slug>.md`, with any residual items disclosed.
+- [ ] `design/NN-<slug>-ref.html` and `design/NN-<slug>.png` exist via `scripts/link-design-artifact.py` (or `impeccable shot`), and `design/<project>-ref.html` is updated.
 - [ ] `design/NN-<slug>.md` contains all seven required fields, and `context/progress-tracker.md` carries the `feature NN designed` line.
 - [ ] Handoff lists all artifact paths one per line, results before next-step advice.
 
 ## Portability
 
-Any Agent Skills client on Linux, macOS, or Windows with Open Design MCP connected (`mcp__open_design__*`) — or explicit engineer-approved `static-html-fallback` — plus Python 3 and headless Chromium (Playwright cache or system `chromium`/`chrome`) for `scripts/link-design-artifact.py` and `scripts/check-design-artifact.py`. Companion UI skills (`antislop*`, `ui-ux-pro-max`, `impeccable`) and optional `$SELCY_DESIGN_REFS` / `$HERMES_DESIGN_REFS` clones are checked at Step 0 and disclosed transparently in `design/NN-<slug>.md`.
+Any Agent Skills client on Linux, macOS, or Windows with either Open Design MCP (`mcp__open_design__*`), **[Impeccable](https://github.com/pbakaus/impeccable)** (`npx impeccable install` for `impeccable-prototype` and 63-rule detection), or explicit `static-html-fallback` — plus Python 3 and headless Chromium (Playwright cache or system `chromium`/`chrome`) for `scripts/link-design-artifact.py` and `scripts/check-design-artifact.py`. Optional `$SELCY_DESIGN_REFS` / `$HERMES_DESIGN_REFS` clones are checked at Step 0 and disclosed transparently in `design/NN-<slug>.md`.

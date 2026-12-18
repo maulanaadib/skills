@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Deterministic anti-slop, token, and contract checker for SELCy design artifacts.
+"""Deterministic anti-slop, token, structure, and contract checker for SELCy design artifacts.
 
 Mechanically verifies the visual contract produced by /selcy-design before handoff:
   1. Design note (`design/<NN>-*.md`):
      - Recognizes explicit `DECLINED` notes and enforces honest empty gate fields.
      - For non-declined notes, verifies `design backend:` (`open-design`,
-       `open-design-windows`, or `static-html-fallback`; rejects retired `pen`/`pen.dev`),
-       verifies all seven required sections/fields, checks non-empty reference
-       declaration, checks linked `-ref.html` existence, and checks `.png` screenshot
-       presence (or explicit `"screenshots skipped"` disclosure).
+       `open-design-windows`, `impeccable-prototype`, or `static-html-fallback`;
+       rejects retired `pen`/`pen.dev`), verifies all seven required sections/fields,
+       checks linked `-ref.html` existence, and checks `.png` screenshot presence
+       (or explicit `"screenshots skipped"` disclosure).
   2. Artifact HTML (`design/<NN>-*-ref.html`):
      - Demo JS dialogs (`alert(`, `prompt(`, `confirm(`) -> FAIL
      - Emoji used as UI icons in visible HTML markup -> FAIL
@@ -16,29 +16,47 @@ Mechanically verifies the visual contract produced by /selcy-design before hando
        in `context/ui-context.md` -> FAIL
      - Placeholder copy (`Lorem ipsum`, `John Doe`, `Jane Doe`, `Acme Corp`) -> FAIL
      - Generic bare CTA microcopy (`Click here`, `Submit`, `Learn more`, `Read more`) -> FAIL
-     - External framework CDN scripts in `static-html-fallback` mode -> FAIL
+     - External framework CDN scripts in `static-html-fallback` / `impeccable-prototype` -> FAIL
+     - Table column mismatch (`<tbody>` row emits more cells than `<thead>` columns) -> FAIL
      - Hex token alignment against `context/ui-context.md` (warning or `--strict-tokens` error)
      - Responsive `@media` coverage when mobile `390px` breakpoint is declared
+     - Missing `<link rel="icon">` (warning) and oversized prototype HTML `> 30 KB` (warning)
+  3. Optional Impeccable 63-rule detector (`pbakaus/impeccable`):
+     - Auto-invoked for `design backend: impeccable-prototype` (unless `--skip-impeccable`)
+       or explicitly via `--with-impeccable`, running `impeccable detect --json` on each
+       `-ref.html` artifact and reporting primary + advisory findings (use
+       `--strict-impeccable` to fail on primary findings).
 
 Zero external dependencies (Python 3 stdlib only). Emits JSON to stdout.
 Exits 0 when clean, 1 on gate failures, 2 on invalid CLI arguments.
 
 Usage:
     python3 scripts/check-design-artifact.py <project-dir> --feature 01
-    python3 scripts/check-design-artifact.py <project-dir> --feature 02a --strict-tokens
+    python3 scripts/check-design-artifact.py <project-dir> --feature 02a --strict-tokens --with-impeccable
 """
 
 from __future__ import annotations
 
 import argparse
 import html as html_lib
+from html.parser import HTMLParser
 import json
+import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
 
-VALID_BACKENDS = ("open-design", "open-design-windows", "static-html-fallback")
+VALID_BACKENDS = (
+    "open-design",
+    "open-design-windows",
+    "impeccable-prototype",
+    "static-html-fallback",
+)
+SELF_CONTAINED_BACKENDS = ("static-html-fallback", "impeccable-prototype")
 RETIRED_BACKENDS = ("pen", "pen.dev")
+MAX_PROTOTYPE_BYTES_WARN = 30 * 1024
 
 DEMO_JS_RE = re.compile(r"\b(?:alert|prompt|confirm)\s*\(", re.I)
 
@@ -81,6 +99,10 @@ EXTERNAL_CDN_RE = re.compile(
     r"(?:src|href)\s*=\s*[\"']https?://(?:cdn\.tailwindcss\.com|unpkg\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|stackpath\.bootstrapcdn\.com)[^\"']*[\"']",
     re.I,
 )
+FAVICON_LINK_RE = re.compile(
+    r"<link\b[^>]*\brel\s*=\s*[\"'](?:shortcut\s+)?icon[\"'][^>]*>",
+    re.I,
+)
 HEX_COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}\b")
 BACKEND_LINE_RE = re.compile(
     r"(?:^|\*\*|\b)design\s+backend(?:\*\*)?\s*:\s*`?([A-Za-z0-9._-]+)`?",
@@ -99,6 +121,183 @@ REQUIRED_NOTE_FIELDS: list[tuple[str, re.Pattern[str]]] = [
     ("Undrawn states", re.compile(r"(?:^#+\s*|\*\*)undrawn\s+states?\b", re.I | re.M)),
     ("Artifact locations", re.compile(r"(?:^#+\s*|\*\*)artifact(?:\s+locations?|path|s)?\b", re.I | re.M)),
 ]
+
+
+class TableColumnAuditParser(HTMLParser):
+    """Detect tables where <tbody> rows emit more cells than <thead> columns."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._stack: list[dict] = []
+        self.mismatches: list[str] = []
+
+    @staticmethod
+    def _colspan(attrs: list[tuple[str, str | None]]) -> int:
+        for k, v in attrs:
+            if k.lower() == "colspan" and v:
+                try:
+                    n = int(v.strip())
+                    if n >= 1:
+                        return n
+                except ValueError:
+                    pass
+        return 1
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t == "table":
+            self._stack.append({
+                "section": None,
+                "in_tr": False,
+                "row_cells": 0,
+                "thead_cols": 0,
+                "tbody_rows": [],
+                "line": self.getpos()[0],
+            })
+            return
+        if not self._stack:
+            return
+        cur = self._stack[-1]
+        if t in ("thead", "tbody", "tfoot"):
+            cur["section"] = t
+        elif t == "tr":
+            cur["in_tr"] = True
+            cur["row_cells"] = 0
+        elif t in ("th", "td") and cur["in_tr"]:
+            cur["row_cells"] += self._colspan(attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if not self._stack:
+            return
+        cur = self._stack[-1]
+        if t == "tr" and cur["in_tr"]:
+            if cur["section"] == "thead":
+                cur["thead_cols"] = max(cur["thead_cols"], cur["row_cells"])
+            elif cur["section"] == "tbody" and cur["row_cells"] > 0:
+                cur["tbody_rows"].append((self.getpos()[0], cur["row_cells"]))
+            cur["in_tr"] = False
+            cur["row_cells"] = 0
+        elif t in ("thead", "tbody", "tfoot"):
+            cur["section"] = None
+        elif t == "table":
+            done = self._stack.pop()
+            h_cols = done["thead_cols"]
+            if h_cols > 0:
+                bad = [(ln, cnt) for ln, cnt in done["tbody_rows"] if cnt > h_cols]
+                if bad:
+                    sample = ", ".join(f"L{ln}:{cnt} cells" for ln, cnt in bad[:3])
+                    self.mismatches.append(
+                        f"<table> at L{done['line']} has {h_cols} <thead> column(s) but <tbody> row(s) exceed it ({sample})"
+                    )
+
+
+def audit_table_columns(raw_html: str) -> list[str]:
+    parser = TableColumnAuditParser()
+    try:
+        parser.feed(raw_html)
+        parser.close()
+    except Exception:
+        return []
+    return parser.mismatches
+
+
+def find_impeccable_cli(project_dir: pathlib.Path | None = None) -> str | None:
+    """Locate installed Impeccable CLI launcher (`pbakaus/impeccable`) without hardcoded user paths."""
+    env_bin = os.environ.get("IMPECCABLE_BIN")
+    if env_bin and pathlib.Path(env_bin).is_file():
+        return env_bin
+
+    on_path = shutil.which("impeccable")
+    if on_path:
+        return on_path
+
+    is_win = os.name == "nt"
+    names = ("impeccable.cmd", "impeccable") if is_win else ("impeccable",)
+    bases: list[pathlib.Path] = []
+    if project_dir is not None:
+        bases.extend([
+            project_dir / ".agents" / "skills" / "impeccable" / "scripts",
+            project_dir / ".claude" / "skills" / "impeccable" / "scripts",
+        ])
+    home = pathlib.Path.home()
+    bases.extend([
+        home / ".agents" / "skills" / "impeccable" / "scripts",
+        home / ".claude" / "skills" / "impeccable" / "scripts",
+    ])
+    for base in bases:
+        for nm in names:
+            cand = base / nm
+            if cand.is_file():
+                return str(cand)
+    return None
+
+
+def run_impeccable_detect(cli_path: str, html_path: pathlib.Path) -> dict:
+    """Run `impeccable detect --json <html_path>` (exit 0 clean, 2 findings, 1 error)."""
+    cmd = (
+        ["cmd", "/c", cli_path, "detect", "--json", str(html_path)]
+        if cli_path.lower().endswith((".cmd", ".bat"))
+        else [cli_path, "detect", "--json", str(html_path)]
+    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ran": False, "error": str(exc), "primary": [], "advisory": []}
+
+    raw_out = proc.stdout.strip()
+    if proc.returncode not in (0, 2):
+        return {
+            "ran": False,
+            "exit_code": proc.returncode,
+            "error": (proc.stderr.strip() or raw_out)[:300],
+            "primary": [],
+            "advisory": [],
+        }
+
+    findings: list[dict] = []
+    if raw_out:
+        try:
+            parsed = json.loads(raw_out)
+            if isinstance(parsed, list):
+                findings = parsed
+        except json.JSONDecodeError as exc:
+            return {
+                "ran": False,
+                "exit_code": proc.returncode,
+                "error": f"invalid JSON from impeccable detect: {exc}",
+                "primary": [],
+                "advisory": [],
+            }
+
+    primary: list[dict] = []
+    advisory: list[dict] = []
+    for item in findings:
+        entry = {
+            "antipattern": item.get("antipattern") or item.get("rule") or "unknown",
+            "name": item.get("name") or "",
+            "severity": item.get("severity") or "warning",
+            "line": item.get("line", 0),
+            "snippet": item.get("snippet") or "",
+        }
+        if item.get("advisory") or str(entry["severity"]).lower() == "advisory":
+            advisory.append(entry)
+        else:
+            primary.append(entry)
+
+    return {
+        "ran": True,
+        "exit_code": proc.returncode,
+        "primary": primary,
+        "advisory": advisory,
+    }
 
 
 def strip_non_visible_html(raw_html: str) -> str:
@@ -134,6 +333,8 @@ def scan_html_artifact(
     ui_context_lower: str,
     backend: str | None,
     strict_tokens: bool,
+    impeccable_cli: str | None = None,
+    strict_impeccable: bool = False,
 ) -> dict:
     raw = html_path.read_text(encoding="utf-8", errors="replace")
     visible = strip_non_visible_html(raw)
@@ -216,19 +417,29 @@ def scan_html_artifact(
             }
         )
 
-    # 6. External framework CDN in static-html-fallback mode
-    if backend == "static-html-fallback":
+    # 6. External framework CDN in self-contained prototype modes
+    if backend in SELF_CONTAINED_BACKENDS:
         cdn_hits = sorted({m.group(0) for m in EXTERNAL_CDN_RE.finditer(raw)})
         if cdn_hits:
             violations.append(
                 {
                     "rule": "fallback_external_cdn",
                     "file": str(html_path),
-                    "detail": f"static-html-fallback must be self-contained (zero framework CDN): {', '.join(cdn_hits[:4])}",
+                    "detail": f"{backend} must be self-contained (zero framework CDN): {', '.join(cdn_hits[:4])}",
                 }
             )
 
-    # 7. Token alignment against context/ui-context.md
+    # 7. Structural table <thead> vs <tbody> column parity (prevents hidden extra-<td> layout bugs)
+    for mismatch in audit_table_columns(raw):
+        violations.append(
+            {
+                "rule": "table_column_mismatch",
+                "file": str(html_path),
+                "detail": mismatch,
+            }
+        )
+
+    # 8. Token alignment against context/ui-context.md
     html_hexes = {h.lower() for h in HEX_COLOR_RE.findall(raw)}
     matched_tokens = sorted(ratified_hexes & html_hexes)
     token_coverage = {
@@ -254,12 +465,46 @@ def scan_html_artifact(
                 f"{html_path.name}: matched {len(matched_tokens)}/{len(ratified_hexes)} hex tokens from context/ui-context.md"
             )
 
+    # 9. Browser console hygiene (<link rel="icon">) & compact prototype size budget
+    size_bytes = html_path.stat().st_size
+    if re.search(r"<head\b", raw, re.I) and not FAVICON_LINK_RE.search(raw):
+        warnings.append(
+            f"{html_path.name}: missing <link rel=\"icon\"> (add an inline SVG data-URI favicon to prevent 404 /favicon.ico console errors)"
+        )
+    if backend in SELF_CONTAINED_BACKENDS and size_bytes > MAX_PROTOTYPE_BYTES_WARN:
+        warnings.append(
+            f"{html_path.name}: prototype size is {size_bytes / 1024:.1f} KB (recommended <= 25 KB / ~200-350 lines to keep visual contracts lean)"
+        )
+
+    # 10. Optional Impeccable 63-rule detector
+    impeccable_report: dict | None = None
+    if impeccable_cli:
+        impeccable_report = run_impeccable_detect(impeccable_cli, html_path)
+        if not impeccable_report.get("ran"):
+            warnings.append(
+                f"{html_path.name}: impeccable detect failed to run ({impeccable_report.get('error', 'unknown error')})"
+            )
+        else:
+            for pf in impeccable_report.get("primary", []):
+                msg = f"impeccable[{pf['antipattern']}] L{pf['line']}: {pf['snippet'] or pf['name']}"
+                if strict_impeccable:
+                    violations.append(
+                        {
+                            "rule": "impeccable_detect",
+                            "file": str(html_path),
+                            "detail": msg,
+                        }
+                    )
+                else:
+                    warnings.append(f"{html_path.name}: {msg}")
+
     has_media_query = bool(re.search(r"@media\b", raw, re.I))
     return {
         "file": html_path.name,
-        "bytes": html_path.stat().st_size,
+        "bytes": size_bytes,
         "has_media_query": has_media_query,
         "token_coverage": token_coverage,
+        "impeccable": impeccable_report,
         "violations": violations,
         "warnings": warnings,
     }
@@ -276,6 +521,21 @@ def main() -> int:
         "--strict-tokens",
         action="store_true",
         help="Fail (instead of warn) when fewer than 50% of ui-context.md hex tokens appear in -ref.html",
+    )
+    parser.add_argument(
+        "--with-impeccable",
+        action="store_true",
+        help="Run installed Impeccable CLI (`impeccable detect --json`) alongside SELCy's built-in checks",
+    )
+    parser.add_argument(
+        "--skip-impeccable",
+        action="store_true",
+        help="Skip Impeccable CLI invocation even when design backend is impeccable-prototype",
+    )
+    parser.add_argument(
+        "--strict-impeccable",
+        action="store_true",
+        help="Fail (instead of warn) on primary findings reported by `impeccable detect --json`",
     )
     args = parser.parse_args()
 
@@ -367,7 +627,7 @@ def main() -> int:
         )
     elif backend in RETIRED_BACKENDS:
         errors.append(
-            f"{note_path.name}: design backend '{backend}' is retired; migrate to open-design, open-design-windows, or static-html-fallback"
+            f"{note_path.name}: design backend '{backend}' is retired; migrate to open-design, open-design-windows, impeccable-prototype, or static-html-fallback"
         )
     elif backend not in VALID_BACKENDS:
         errors.append(
@@ -380,6 +640,16 @@ def main() -> int:
         errors.append(
             f"{note_path.name}: missing required design note field(s): {', '.join(missing_fields)}"
         )
+
+    # Resolve optional Impeccable CLI when requested or when using impeccable-prototype
+    want_impeccable = (args.with_impeccable or args.strict_impeccable or backend == "impeccable-prototype") and not args.skip_impeccable
+    impeccable_cli: str | None = None
+    if want_impeccable:
+        impeccable_cli = find_impeccable_cli(project_dir)
+        if not impeccable_cli:
+            warnings.append(
+                "Impeccable CLI not found on host (install via `npx impeccable install` or set IMPECCABLE_BIN); ran built-in SELCy checks only"
+            )
 
     # 4. Locate and verify -ref.html files
     if args.html:
@@ -408,6 +678,8 @@ def main() -> int:
             ui_context_lower=ui_ctx_lower,
             backend=backend,
             strict_tokens=args.strict_tokens,
+            impeccable_cli=impeccable_cli,
+            strict_impeccable=args.strict_impeccable,
         )
         artifact_reports.append(rep)
         any_media_query = any_media_query or rep["has_media_query"]
@@ -444,6 +716,7 @@ def main() -> int:
         "note": note_path.name,
         "declined": False,
         "backend": backend,
+        "impeccable_cli": impeccable_cli,
         "png_count": len(pngs),
         "errors": errors,
         "warnings": warnings,

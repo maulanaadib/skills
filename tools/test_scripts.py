@@ -1187,6 +1187,144 @@ class TestDesignScripts(unittest.TestCase):
             self.assertEqual(p_ok.returncode, 0, p_ok.stdout)
             self.assertEqual(json.loads(p_ok.stdout)["warnings"], [])
 
+    def test_indented_subbullets_under_resolved_blocker_do_not_retrigger_gate(self) -> None:
+        """Round 5 regression: indented sub-bullets under a RESOLVED finding must not be parsed as open blockers."""
+        vg = load_module("selcy_vg_subbullet", VERIFY_GATE_PY)
+        resolved_review = (
+            "Reviewer-Model: claude-code-v4.1-flash\n\n"
+            "## Ranked findings\n\n"
+            "### blocks close\n\n"
+            "None. Finding #1 RESOLVED in 3d8154e.\n\n"
+            "1. **[Spec · RE-VERIFIED `3d8154e`: RESOLVED] Desktop table 303px short.**\n"
+            "   - **Resolution (`3d8154e`):** `public/app.js` emits 7 `<td>`s per row.\n"
+            "   - **Re-verification (Chrome):** 10/10 rows aligned.\n"
+            "   - **Debug-log hook:** `REVIEW-m1-01` marked resolved.\n\n"
+            "### should fix\n\n"
+            "2. **[Spec · RESOLVED] Mobile drawer overlap fixed.**\n"
+            "   - **Observed:** 17px gap.\n"
+            "3. **[Spec] Documented deviation kept open.**\n\n"
+            "### nit\n\n"
+            "4. **[Standards] Minor comment polish.**\n"
+        )
+        self.assertEqual(vg.find_unresolved_blockers(resolved_review), [])
+        self.assertEqual(
+            vg.count_review_findings(resolved_review),
+            {"blocks close": 0, "should fix": 1, "nit": 1},
+        )
+
+        # Must STILL catch an unresolved finding whose status sits in an indented sub-bullet
+        open_review = (
+            "### blocks close\n\n"
+            "1. **[Spec] Broken column alignment.**\n"
+            "   - **Observation:** 8 cells under 7 headers.\n"
+            "   - **Status: OPEN — NOT RESOLVED.**\n"
+        )
+        blockers = vg.find_unresolved_blockers(open_review)
+        self.assertEqual(len(blockers), 1)
+        self.assertIn("Broken column alignment", blockers[0])
+
+    def test_check_design_artifact_table_columns_favicon_size_and_impeccable_cli(self) -> None:
+        """v2.3.0: table column parity, favicon/size warnings, and impeccable-prototype CLI integration."""
+        import os
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "context").mkdir(parents=True)
+            (root / "design").mkdir(parents=True)
+            (root / "context" / "ui-context.md").write_text(
+                "# UI Context\n\ndesign backend: impeccable-prototype\n"
+                "Palette: `#F4F2ED`, `#FFFFFF`, `#181A1F`, `#0F6E6E`.\n",
+                encoding="utf-8",
+            )
+            (root / "design" / "01-board.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            (root / "design" / "01-board.md").write_text(
+                "# Design 01 — Board\n\n"
+                "design backend: impeccable-prototype\n"
+                "quality bar: companion (impeccable) + check-design-artifact.py\n\n"
+                "## Frame index\n- `01-board-ref.html` (1360px, 390px)\n\n"
+                "## Tokens used\n- `#F4F2ED`, `#FFFFFF`, `#181A1F`, `#0F6E6E`\n\n"
+                "## Intentional cross-breakpoint differences\n- Card stack at 390px.\n\n"
+                "## Ready-made components\n- None.\n\n"
+                "## References used\n- `impeccable` Operate mode + craft floor.\n\n"
+                "## Undrawn states\n- Loading, empty, error.\n\n"
+                "## Artifact locations\n- `design/01-board-ref.html`, `design/01-board.png`\n",
+                encoding="utf-8",
+            )
+            # 1. Table with 3 <th> headers but 4 <td> cells in tbody (Round 5 cell-meta bug!) + no favicon + >30KB pad
+            pad = "<!-- " + ("x" * 31000) + " -->"
+            (root / "design" / "01-board-ref.html").write_text(
+                "<!doctype html><html><head><style>"
+                ":root{--bg:#F4F2ED;--sf:#FFFFFF;--ink:#181A1F;--ok:#0F6E6E;}"
+                "@media (max-width:768px){table{display:block;}}</style></head><body>"
+                "<table><thead><tr><th>Ref</th><th>Carrier</th><th>Actions</th></tr></thead>"
+                "<tbody><tr><td>FD-1</td><td>Acme Freight</td><td><button>Inspect</button></td>"
+                "<td class='cell-meta'>hidden mobile</td></tr></tbody></table>"
+                f"{pad}</body></html>",
+                encoding="utf-8",
+            )
+            p_bad = run_py(CHECK_DESIGN_PY, td, "--feature", "01", "--strict-tokens", "--skip-impeccable")
+            self.assertEqual(p_bad.returncode, 1)
+            doc_bad = json.loads(p_bad.stdout)
+            rules = {v["rule"] for v in doc_bad["violations"]}
+            self.assertIn("table_column_mismatch", rules)
+            self.assertTrue(any("favicon" in w.lower() for w in doc_bad["warnings"]), doc_bad["warnings"])
+            self.assertTrue(any("recommended <= 25 kb" in w.lower() for w in doc_bad["warnings"]), doc_bad["warnings"])
+
+            # 2. Fix table to 3 cells + colspan=3 form row + inline SVG favicon + compact size
+            (root / "design" / "01-board-ref.html").write_text(
+                "<!doctype html><html><head>"
+                "<link rel='icon' href='data:image/svg+xml,<svg xmlns=\"http://www.w3.org/2000/svg\"/>'>"
+                "<style>:root{--bg:#F4F2ED;--sf:#FFFFFF;--ink:#181A1F;--ok:#0F6E6E;}"
+                "@media (max-width:768px){table{display:block;}}</style></head><body>"
+                "<table><thead><tr><th>Ref</th><th>Carrier</th><th>Actions</th></tr></thead>"
+                "<tbody><tr><td>FD-1</td><td>Cascade Lines<div class='mobile-meta'>BAY-01</div></td>"
+                "<td><button>Inspect</button></td></tr>"
+                "<tr><td colspan='3'>Inline delay form</td></tr></tbody></table></body></html>",
+                encoding="utf-8",
+            )
+            p_clean = run_py(CHECK_DESIGN_PY, td, "--feature", "01", "--strict-tokens", "--skip-impeccable")
+            self.assertEqual(p_clean.returncode, 0, p_clean.stdout)
+            self.assertEqual(json.loads(p_clean.stdout)["warnings"], [])
+
+            # 3. Mock Impeccable CLI returning exit 2 with 1 primary + 1 advisory finding
+            mock_py = root / "mock_impeccable.py"
+            mock_py.write_text(
+                "import json, sys\n"
+                "print(json.dumps([\n"
+                "  {'antipattern': 'side-tab', 'name': 'Side-tab', 'severity': 'warning', 'line': 12, 'snippet': '.card::before'},\n"
+                "  {'antipattern': 'low-contrast', 'name': 'Low contrast', 'severity': 'advisory', 'line': 18, 'snippet': '4.3:1', 'advisory': True}\n"
+                "]))\n"
+                "sys.exit(2)\n",
+                encoding="utf-8",
+            )
+            if os.name == "nt":
+                mock_cli = root / "impeccable.cmd"
+                mock_cli.write_text(f'@echo off\r\n"{sys.executable}" "{mock_py}" %*\r\n', encoding="utf-8")
+            else:
+                mock_cli = root / "impeccable"
+                mock_cli.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{mock_py}" "$@"\n', encoding="utf-8")
+                mock_cli.chmod(0o755)
+
+            env = {**os.environ, "IMPECCABLE_BIN": str(mock_cli)}
+            # Non-strict mode surfaces primary Impeccable finding as warning + populates structured JSON
+            p_warn = subprocess.run(
+                [sys.executable, str(CHECK_DESIGN_PY), td, "--feature", "01", "--strict-tokens"],
+                cwd=REPO_ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            )
+            self.assertEqual(p_warn.returncode, 0, p_warn.stdout + p_warn.stderr)
+            d_warn = json.loads(p_warn.stdout)
+            self.assertEqual(len(d_warn["artifacts"][0]["impeccable"]["primary"]), 1)
+            self.assertEqual(len(d_warn["artifacts"][0]["impeccable"]["advisory"]), 1)
+            self.assertTrue(any("impeccable[side-tab]" in w for w in d_warn["warnings"]), d_warn["warnings"])
+
+            # --strict-impeccable fails on unwaived primary finding
+            p_strict = subprocess.run(
+                [sys.executable, str(CHECK_DESIGN_PY), td, "--feature", "01", "--strict-tokens", "--strict-impeccable"],
+                cwd=REPO_ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+            )
+            self.assertEqual(p_strict.returncode, 1)
+            self.assertIn("impeccable_detect", {v["rule"] for v in json.loads(p_strict.stdout)["violations"]})
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -211,9 +211,12 @@ Three leak classes, and all three produce a suite that **passes while testing no
   runner, or stub at the seam the app actually calls (the two E2E leaks above are the
   browser-specific versions of this).
 - **Filesystem.** The suite depends on the machine's layout — an absolute path, a file a
-  previous run left behind, a directory the test never created. Green once, red on rerun,
-  green on a colleague's machine. Fix: every test creates and cleans its own tree under a
-  temp directory it made.
+  previous run left behind, a directory the test never created — or **mutates tracked
+  production files under `src/` or `public/` in-place** (even with an `after()` restore
+  hook). Parallel test runners (`node --test`, `vitest`, `pytest -n`) race on live source
+  files and aborting mid-run corrupts the repository. Fix: every test creates and cleans
+  its own isolated temp directory and injects `DB_PATH` / fixture directory parameters
+  rather than overwriting tracked app files.
 
 **The placebo gate is worse than no gate.** An isolation mechanism that asserts a
 property the code does not actually have changes nothing at runtime, fails to fail when

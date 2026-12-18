@@ -184,7 +184,7 @@ def count_review_findings(rev_text: str) -> dict[str, int]:
 
     if has_tier_headings:
         cur_tier: str | None = None
-        for ln in lines:
+        for idx, ln in enumerate(lines):
             s = ln.strip()
             mh = tier_head_re.match(s)
             if mh:
@@ -194,10 +194,26 @@ def count_review_findings(rev_text: str) -> dict[str, int]:
             if re.match(r"^#{1,3}\s+", s):
                 cur_tier = None
                 continue
-            if cur_tier and re.match(r"^(?:[-*]|\d+\.)\s+", s):
+            indent = len(ln) - len(ln.lstrip(" \t"))
+            if cur_tier and indent < 2 and re.match(r"^(?:[-*]|\d+\.)\s+", s):
                 body = re.sub(r"^(?:[-*]|\d+\.)\s+", "", s).strip()
-                if body and not placeholder_re.match(body):
-                    counts[cur_tier] += 1
+                if not body or placeholder_re.match(body):
+                    continue
+                # Inspect top-level item plus any indented sub-bullets for resolved status
+                window = s
+                for nxt in lines[idx + 1 : idx + 12]:
+                    ns = nxt.strip()
+                    if not ns:
+                        continue
+                    nxt_indent = len(nxt) - len(nxt.lstrip(" \t"))
+                    if re.match(r"^#{1,3}\s+", ns) or (nxt_indent < 2 and re.match(r"^(?:[-*]|\d+\.)\s+", ns)):
+                        break
+                    window += " " + ns
+                if re.search(r"\b(?:fixed|resolved)\b", window, re.I) and not re.search(
+                    r"\b(?:not\s+resolved|status:\s*open|still\s+open)\b", window, re.I
+                ):
+                    continue
+                counts[cur_tier] += 1
         return counts
 
     inline_re = re.compile(
@@ -264,13 +280,21 @@ def find_unresolved_blockers(rev_text: str) -> list[str]:
         if in_blocks_section:
             if not stripped or re.match(r"^(?:none\.?|no\s+(?:unresolved\s+)?blocks[- ]close\b)", stripped, re.I):
                 continue
+            indent = len(line) - len(line.lstrip(" \t"))
+            # Ignore indented sub-bullets (e.g. "- **Resolution (sha):** ...") nested under a parent finding.
+            if indent >= 2:
+                continue
             if re.match(r"^(?:[-*]|\d+\.)\s+", stripped):
-                # Inspect this item plus any indented continuation status lines immediately below it
+                # Inspect this top-level finding plus indented continuation lines / sub-bullets below it.
                 window = stripped
-                for nxt in lines[idx + 1 : idx + 6]:
-                    if re.match(r"^(?:[-*]|\d+\.)\s+|^#{1,3}\s+", nxt.strip()):
+                for nxt in lines[idx + 1 : idx + 12]:
+                    ns = nxt.strip()
+                    if not ns:
+                        continue
+                    nxt_indent = len(nxt) - len(nxt.lstrip(" \t"))
+                    if re.match(r"^#{1,3}\s+", ns) or (nxt_indent < 2 and re.match(r"^(?:[-*]|\d+\.)\s+", ns)):
                         break
-                    window += " " + nxt.strip()
+                    window += " " + ns
                 if re.search(r"\b(?:fixed|resolved)\b", window, re.I) and not re.search(
                     r"\b(?:not\s+resolved|status:\s*open|still\s+open)\b", window, re.I
                 ):
