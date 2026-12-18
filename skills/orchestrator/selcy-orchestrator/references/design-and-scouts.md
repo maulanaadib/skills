@@ -11,18 +11,22 @@ Supporting protocols loaded on demand during Phase B of `selcy-orchestrator`.
 
 `@selcy-implement`, `@selcy-check`, and `@selcy-test` **never** run inside the orchestrator's own session — they always delegate via `../scripts/runner.py`.
 
-### Gate 1: Design Artifact Exists Before Builder Spawns (Serial & Parallel Waves)
+### Gate 1: Design Artifact Exists Before Builder Spawns (Serial, Parallel Waves & `upfront-all`)
 
-`../scripts/wave-plan.py` emits `"needs_design": true` for every spec (including atomic splits such as `02a`, `04c`) that carries a non-empty `## Design Reference`. Before spawning any builder — and **before dispatching parallel worktrees** for a wave containing any `needs_design: true` issue — run `verify-gate.py --mode pre-build --feature <NN>` (and `@selcy-design`'s `check-design-artifact.py --feature <NN>` when non-`DECLINED`):
-- `design/NN-*.md` (plus valid non-empty `design/NN-*-ref.html` and `.png` unless `DECLINED` or `"screenshots skipped"` disclosed) **and** the `feature NN designed` line under `## Design` in `context/progress-tracker.md` must exist and be committed on the milestone integration branch before parallel builder worktrees branch off.
-- If either is missing, run `@selcy-design <NN>` first — never let parallel `@selcy-implement` workers race on `design/` or invent divergent UI without an approved frame. If both already exist (e.g. from an earlier `/selcy-design full` batch), skip `@selcy-design` without re-running it.
+`../scripts/wave-plan.py` emits `"needs_design": true` for every spec (including atomic splits such as `02a`, `04c`) that carries a non-empty `## Design Reference`. Before spawning any builder — and **before dispatching parallel worktrees** for any wave — run `../scripts/verify-gate.py "<project-dir>" --mode pre-build --feature <NN>` (and `@selcy-design`'s `check-design-artifact.py --feature <NN>` when non-`DECLINED`):
+- **`design cadence: upfront-all`:** `verify-gate.py --mode pre-build` mechanically blocks **every** feature (including `00`) until **all** `needs_design: true` specs have passing `design/XX-*.md`, valid non-empty `design/XX-*-ref.html`, `.png` screenshots, `feature XX designed` lines in `progress-tracker.md`, and `design_approved: true` in `context/.orchestrator-state.json`. Run `/selcy-design full` first, deliver all prototypes to the engineer, and wait for explicit approval before starting implementation.
+- **`design cadence: per-feature`:** before building UI feature `<NN>`, `design/NN-*.md` + valid `-ref.html` + `.png` + `feature NN designed` + `design_approved: true` must exist and be committed on `milestone/<slug>` before builder worktrees branch off. Never let parallel `@selcy-implement` workers race on `design/` or invent divergent UI without an approved frame.
 
-### Gate 2: Prototype Hand-Back and Engineer Approval
+### Gate 2: Prototype Hand-Back and Mechanical Engineer Approval
 
-When `@selcy-design <NN>` finishes (with `check-design-artifact.py` exiting `0`), send the hand-back reply listing the feature name, every PNG + `-ref.html` path (one per line), the backend (`open-design`, `open-design-windows`, `impeccable-prototype`, or `static-html-fallback`), any Open Design `previewUrl`, and: *"Design complete for feature NN; the builder has not run yet."*
-
-- **Interactive host session:** the engineer already received the PNGs live in chat during generation; queue the builder behind the hand-back unless the engineer pauses it.
-- **Headless CLI runner:** the engineer has **not** seen the artifacts inside the headless session yet. Hold the card with comment *"waiting for design approval on feature NN"* and **do not spawn `@selcy-implement <NN>` until the engineer approves**. Silence is never approval.
+When `@selcy-design <NN>` (or `/selcy-design full`) finishes with `check-design-artifact.py` exiting `0`:
+1. Update state via `../scripts/orch-state.py update "<project-dir>" --feature <NN> --status awaiting_design_approval --design-approved false`.
+2. Send the hand-back reply listing the feature name, every PNG + `-ref.html` path (one per line — or inline visual preview if the host supports it), the backend (`open-design`, `open-design-windows`, `impeccable-prototype`, or `static-html-fallback`), any Open Design `previewUrl`, and: *"Design complete for feature NN; the builder has not run yet. Please review and approve before implementation starts."*
+3. **Wait for explicit engineer approval — silence is never approval.** Once the engineer approves (or requests revisions and approves the revision), record approval mechanically:
+   ```bash
+   python3 <skill-dir>/scripts/orch-state.py approve-design "<project-dir>" --feature <NN|all>
+   ```
+   Only after `approve-design` succeeds (and `verify-gate.py --mode pre-build` exits `0`) may `@selcy-implement` spawn.
 
 ## Read-Only Scouts
 

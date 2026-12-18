@@ -28,6 +28,7 @@ RUNNER_PY = ORCH_SCRIPTS / "runner.py"
 VERIFY_GATE_PY = ORCH_SCRIPTS / "verify-gate.py"
 MILESTONE_GIT_PY = ORCH_SCRIPTS / "milestone-git.py"
 WAVE_PLAN_PY = ORCH_SCRIPTS / "wave-plan.py"
+ORCH_STATE_PY = ORCH_SCRIPTS / "orch-state.py"
 SECURITY_SCAN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-check" / "scripts" / "security-scan.py"
 GENERATE_CI_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-deploy" / "scripts" / "generate-ci.py"
 LINK_DESIGN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-design" / "scripts" / "link-design-artifact.py"
@@ -1324,6 +1325,279 @@ class TestDesignScripts(unittest.TestCase):
             )
             self.assertEqual(p_strict.returncode, 1)
             self.assertIn("impeccable_detect", {v["rule"] for v in json.loads(p_strict.stdout)["violations"]})
+
+    def test_orch_state_detect_init_update_approve_and_probe_preview(self) -> None:
+        """v2.4.0: orch-state.py host detection, universal JSON state lifecycle, design approval, and HTTP preview probe."""
+        import http.server
+        import os
+        import threading
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+
+            # 1. Empty directory -> stage: empty, non-Hermes host detection
+            clean_env = {
+                k: v for k, v in os.environ.items()
+                if not k.startswith(("HERMES_", "ORCA_", "T3CODE", "T3_CODE"))
+            }
+            p_empty = subprocess.run(
+                [sys.executable, str(ORCH_STATE_PY), "detect", td],
+                cwd=REPO_ROOT, env=clean_env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+            )
+            self.assertEqual(p_empty.returncode, 0, p_empty.stderr)
+            d_empty = json.loads(p_empty.stdout)
+            self.assertEqual(d_empty["pipeline"]["stage"], "empty")
+            self.assertEqual(d_empty["host"]["recommended_state_backend"], "universal-json")
+            self.assertFalse(d_empty["host"]["hermes_kanban_active"])
+
+            # Orca env detection
+            orca_env = {**clean_env, "ORCA_CLI_COMMAND": "orca"}
+            p_orca = subprocess.run(
+                [sys.executable, str(ORCH_STATE_PY), "detect", td],
+                cwd=REPO_ROOT, env=orca_env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+            )
+            self.assertEqual(json.loads(p_orca.stdout)["host"]["detected"], "orca")
+            self.assertEqual(json.loads(p_orca.stdout)["host"]["recommended_state_backend"], "universal-json")
+
+            # Hermes Kanban env detection
+            hermes_env = {**clean_env, "HERMES_KANBAN_TASK": "card-12"}
+            p_hermes = subprocess.run(
+                [sys.executable, str(ORCH_STATE_PY), "detect", td],
+                cwd=REPO_ROOT, env=hermes_env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+            )
+            self.assertEqual(json.loads(p_hermes.stdout)["host"]["detected"], "hermes")
+            self.assertEqual(json.loads(p_hermes.stdout)["host"]["recommended_state_backend"], "hermes-kanban")
+
+            # 2. Seed bundle with upfront-all design cadence and 2 specs (00 setup + 01 UI)
+            (root / "context" / "feature-specs").mkdir(parents=True)
+            (root / "design").mkdir(parents=True)
+            (root / "context" / "ui-context.md").write_text(
+                "# UI Context\n\ndesign backend: impeccable-prototype\ndesign cadence: upfront-all\n",
+                encoding="utf-8",
+            )
+            (root / "context" / "progress-tracker.md").write_text(
+                "# Progress Tracker\n\n## Current Phase\nBuild\n\n## Current Goal\n00-setup\n\n"
+                "## Completed\n- None\n\n## In Progress\n- None\n\n## Next Up\n- 00-setup\n- 01-ui\n",
+                encoding="utf-8",
+            )
+            (root / "context" / "feature-specs" / "00-setup.md").write_text(
+                "# 00 Setup\n\n## Depends-On\nnone\n", encoding="utf-8"
+            )
+            (root / "context" / "feature-specs" / "01-ui.md").write_text(
+                "# 01 UI\n\n## Depends-On\n00\n\n## Design Reference\nMain dashboard 1360px + 390px.\n",
+                encoding="utf-8",
+            )
+
+            p_det2 = subprocess.run(
+                [sys.executable, str(ORCH_STATE_PY), "detect", td],
+                cwd=REPO_ROOT, env=clean_env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+            )
+            d2 = json.loads(p_det2.stdout)
+            self.assertEqual(d2["pipeline"]["stage"], "needs-upfront-design")
+            self.assertEqual(d2["design"]["cadence"], "upfront-all")
+            self.assertEqual(d2["design"]["undesigned_ui_features"], ["01"])
+
+            # 3. init + approve-design refuses before artifacts exist
+            p_init = run_py(
+                ORCH_STATE_PY, "init", td, "--host", "orca", "--delegation", "native-subagent",
+                "--milestone", "m1-demo", "--concurrency", "2",
+            )
+            self.assertEqual(p_init.returncode, 0, p_init.stderr)
+            self.assertTrue((root / "context" / ".orchestrator-state.json").is_file())
+
+            p_ap_fail = run_py(ORCH_STATE_PY, "approve-design", td, "--feature", "01")
+            self.assertEqual(p_ap_fail.returncode, 1)
+            self.assertIn("01", json.loads(p_ap_fail.stdout)["missing_artifacts"])
+
+            # Create design artifacts, then approve-design succeeds
+            (root / "design" / "01-ui.md").write_text("# Design 01\ndesign backend: impeccable-prototype\n", encoding="utf-8")
+            (root / "design" / "01-ui-ref.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+            p_ap_ok = run_py(ORCH_STATE_PY, "approve-design", td, "--feature", "all", "--note", "Approved by engineer")
+            self.assertEqual(p_ap_ok.returncode, 0, p_ap_ok.stdout)
+            self.assertEqual(json.loads(p_ap_ok.stdout)["approved"], ["01"])
+
+            # 4. update + status persistence
+            p_up = run_py(
+                ORCH_STATE_PY, "update", td, "--feature", "00", "--status", "in_progress",
+                "--session-id", "ses_demo_00", "--preview-url", "http://127.0.0.1:3099",
+                "--dev-creds", "demo@local / demo1234",
+            )
+            self.assertEqual(p_up.returncode, 0, p_up.stderr)
+            p_st = run_py(ORCH_STATE_PY, "status", td)
+            self.assertEqual(p_st.returncode, 0, p_st.stderr)
+            st_doc = json.loads(p_st.stdout)
+            self.assertEqual(st_doc["features"]["00"]["session_id"], "ses_demo_00")
+            self.assertEqual(st_doc["summary"]["unapproved_designs"], [])
+            self.assertEqual(st_doc["preview"]["dev_credentials"], "demo@local / demo1234")
+
+            # 5. Live HTTP probe-preview against ephemeral local server
+            class QuietHandler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html")
+                    self.end_headers()
+                    self.wfile.write(b"<h1>Live Preview</h1>")
+                def log_message(self, format, *args):
+                    pass
+
+            srv = http.server.HTTPServer(("127.0.0.1", 0), QuietHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                p_live = run_py(ORCH_STATE_PY, "probe-preview", "--url", f"http://127.0.0.1:{port}")
+                self.assertEqual(p_live.returncode, 0, p_live.stdout)
+                self.assertTrue(json.loads(p_live.stdout)["ok"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+            p_dead = run_py(ORCH_STATE_PY, "probe-preview", "--url", f"http://127.0.0.1:{port}", "--timeout", "1")
+            self.assertEqual(p_dead.returncode, 1)
+            self.assertFalse(json.loads(p_dead.stdout)["ok"])
+
+    def test_verify_gate_upfront_all_design_cadence_approval_and_state_exemption(self) -> None:
+        """v2.4.0: upfront-all blocks coding until all UI designs exist & are approved; .orchestrator-state.json is exempt from forgery."""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "ci@test.local"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "CI"], cwd=root, check=True)
+
+            (root / "context" / "feature-specs").mkdir(parents=True)
+            (root / "design").mkdir(parents=True)
+            (root / "context" / "ui-context.md").write_text(
+                "# UI Context\n\ndesign backend: impeccable-prototype\ndesign cadence: upfront-all\n",
+                encoding="utf-8",
+            )
+            (root / "context" / "progress-tracker.md").write_text(
+                "# Progress Tracker\n\n"
+                "## Current Phase\nBuild\n\n"
+                "## Current Goal\n00-setup\n\n"
+                "## Models\n- build: model-a\n- review: model-b\n\n"
+                "## Design\n- None\n\n"
+                "## Completed\n- None\n\n"
+                "## In Progress\n- None\n\n"
+                "## Next Up\n- 00-setup\n- 01-ui\n\n"
+                "## Open Questions\n- None\n\n"
+                "## Architecture Decisions\n- None\n\n"
+                "## Session Notes\n- Bootstrapped\n\n"
+                "## Context Bundle State\n"
+                "- _`context/ui-context.md` — exists — `/selcy-sdd`_\n",
+                encoding="utf-8",
+            )
+            (root / "context" / "feature-specs" / "00-setup.md").write_text(
+                "# 00 Setup\n\n## Depends-On\nnone\n", encoding="utf-8"
+            )
+            (root / "context" / "feature-specs" / "01-ui.md").write_text(
+                "# 01 UI\n\n## Depends-On\n00\n\n## Design Reference\nMain dashboard 1360px + 390px.\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "chore: seed"], cwd=root, check=True)
+
+            # 1. upfront-all blocks even non-UI feature 00 while UI feature 01 has no prototype
+            p_blk0 = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "00")
+            self.assertEqual(p_blk0.returncode, 1)
+            errs0 = json.loads(p_blk0.stdout)["errors"]
+            self.assertTrue(any("upfront-all" in e and "01" in e for e in errs0), errs0)
+
+            # 2. Add design artifacts + tracker entry + orch-state (unapproved) -> STILL blocked until approved!
+            (root / "design" / "01-ui.md").write_text(
+                "# Design 01\ndesign backend: impeccable-prototype\n", encoding="utf-8"
+            )
+            (root / "design" / "01-ui-ref.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+            (root / "design" / "01-ui.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            tracker = (root / "context" / "progress-tracker.md").read_text(encoding="utf-8")
+            (root / "context" / "progress-tracker.md").write_text(
+                tracker.replace("## Design\n- None", "## Design\n- _feature 01 designed, artifacts at design/01-ui.md_"),
+                encoding="utf-8",
+            )
+            run_py(ORCH_STATE_PY, "init", td)
+
+            p_unapp = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "00")
+            self.assertEqual(p_unapp.returncode, 1)
+            self.assertTrue(
+                any("not been approved" in e for e in json.loads(p_unapp.stdout)["errors"]),
+                p_unapp.stdout,
+            )
+
+            # 3. Approve design -> pre-build passes for both 00 and 01
+            self.assertEqual(run_py(ORCH_STATE_PY, "approve-design", td, "--feature", "all").returncode, 0)
+            p_ok = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "00")
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout)
+
+            # 4. post-build must NOT flag untracked context/.orchestrator-state.json as dirty/forged contract
+            tracker2 = (root / "context" / "progress-tracker.md").read_text(encoding="utf-8")
+            (root / "context" / "progress-tracker.md").write_text(
+                tracker2.replace("## Completed\n- None", "## Completed\n- `00-setup` — done"),
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "context/progress-tracker.md", "design"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "feat: complete 00"], cwd=root, check=True)
+            subprocess.run(["git", "tag", "feat-00"], cwd=root, check=True)
+            # context/.orchestrator-state.json remains untracked on disk
+            p_post = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "00", "--review-scope", "defer")
+            self.assertEqual(p_post.returncode, 0, p_post.stdout)
+
+    def test_check_design_artifact_live_css_parity_and_live_screenshots(self) -> None:
+        """v2.4.0: --verify-live-css detects drifted/slop live styles and passes on matching tokens + live screenshots."""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "context").mkdir(parents=True)
+            (root / "design").mkdir(parents=True)
+            (root / "public").mkdir(parents=True)
+            (root / "context" / "ui-context.md").write_text(
+                "# UI Context\n\ndesign backend: static-html-fallback\n"
+                "Palette: `#F4F2ED`, `#FFFFFF`, `#181A1F`, `#0F6E6E`.\n",
+                encoding="utf-8",
+            )
+            (root / "design" / "01-board.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            (root / "design" / "01-board.md").write_text(
+                "# Design 01 — Board\n\ndesign backend: static-html-fallback\n\n"
+                "## Frame index\n- `01-board-ref.html`\n\n## Tokens used\n- `#F4F2ED`, `#FFFFFF`, `#181A1F`, `#0F6E6E`\n\n"
+                "## Intentional cross-breakpoint differences\n- Stack on mobile.\n\n## Ready-made components\n- None.\n\n"
+                "## References used\n- Built-in grid.\n\n## Undrawn states\n- Loading.\n\n"
+                "## Artifact locations\n- `design/01-board-ref.html`, `design/01-board.png`\n",
+                encoding="utf-8",
+            )
+            (root / "design" / "01-board-ref.html").write_text(
+                "<!doctype html><html><head>"
+                "<link rel='icon' href='data:image/svg+xml,<svg xmlns=\"http://www.w3.org/2000/svg\"/>'>"
+                "<style>:root{--bg:#F4F2ED;--sf:#FFFFFF;--ink:#181A1F;--ok:#0F6E6E;}"
+                "@media (max-width:768px){body{padding:8px;}}</style></head><body><main>Board</main></body></html>",
+                encoding="utf-8",
+            )
+
+            # 1. Live CSS ignores prototype tokens and uses AI default indigo slop -> FAIL
+            (root / "public" / "styles.css").write_text(
+                "body { background: #111111; color: #6366f1; }\n", encoding="utf-8"
+            )
+            p_drift = run_py(
+                CHECK_DESIGN_PY, td, "--feature", "01", "--strict-tokens",
+                "--verify-live-css", "public", "--check-live-screenshots",
+            )
+            self.assertEqual(p_drift.returncode, 1)
+            doc_drift = json.loads(p_drift.stdout)
+            drift_rules = {v["rule"] for v in doc_drift["violations"]}
+            self.assertIn("live_token_parity", drift_rules)
+            self.assertIn("live_unratified_purple", drift_rules)
+            self.assertTrue(any("live*.png" in e for e in doc_drift["errors"]), doc_drift["errors"])
+
+            # 2. Live CSS uses ratified prototype tokens + live screenshot exists -> PASS
+            (root / "public" / "styles.css").write_text(
+                ":root { --bg: #F4F2ED; --sf: #FFFFFF; --ink: #181A1F; --ok: #0F6E6E; }\n",
+                encoding="utf-8",
+            )
+            (root / "design" / "01-board-live-desktop.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            p_match = run_py(
+                CHECK_DESIGN_PY, td, "--feature", "01", "--strict-tokens",
+                "--verify-live-css", "public", "--check-live-screenshots",
+            )
+            self.assertEqual(p_match.returncode, 0, p_match.stdout)
+            doc_match = json.loads(p_match.stdout)
+            self.assertEqual(doc_match["live_token_parity"]["ratio"], 1.0)
+            self.assertEqual(doc_match["live_png_count"], 1)
 
 
 if __name__ == "__main__":

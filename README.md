@@ -73,8 +73,8 @@ One skill per phase. Run only the ones a change needs.
 | `selcy-grill` | software-engineer | Run `/selcy-grill` before a change whose design is still open. Interviews you across the design tree, one round at a time, until every branch is resolved, then writes the decision to the standards file that owns it. The interview primitive behind `/selcy-sdd`, usable on its own. |
 | `selcy-debt` | software-engineer | Run `/selcy-debt` when you find a bug that is not yours, or learn a gotcha the next chat needs. Records pre-existing bugs with the feature that owns them and per-module gotchas in `context/debt.md`, so the current chat stays clean and the finding has a home. Never fixes anything. |
 | `selcy-sync` | software-engineer | Run `/selcy-sync` after you edit a context file by hand, or after a feature lands. Reconciles progress-tracker.md against the repo (including team-mode `context/status/*.md` drop-in files), verifies the manifest against disk, detects standards-to-spec drift, and flags stale specs without rewriting them. |
-| `selcy-orchestrator` | orchestrator | Run `/selcy-orchestrator` after `/selcy-sdd` and you approve the plan. Reads progress-tracker.md, delegates features via `scripts/runner.py` (`opencode`, `claude`, `agy`, `codex`, `gemini`), isolates parallel waves on milestone/feature worktrees (`scripts/milestone-git.py`), resumes interrupted sessions, runs independent review/test sessions, verifies mechanical gates, and stops on owed decisions or the milestone PR into `main`. |
-| `selcy-orchestrator-ops` | orchestrator | Run `/selcy-orchestrator-ops` when a running board stalls and you are watching it. The on-call layer around the orchestrator: reads the board and the worker transcript, tells a real block from a worker that simply ran out of turn budget, feeds the chain after a completion, verifies claimed commits against the repo (a hallucinated commit is not rare), detects a builder that edited `context/` to answer its own owed decision, and resumes the same build session — never a sibling. Read only on app code; it routes owed decisions to you, never answers them. |
+| `selcy-orchestrator` | orchestrator | Universal end-to-end manager for **any AI coding agent** (Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code, or Hermes). Auto-detects host and pipeline stage (`scripts/orch-state.py`), runs human-gated stages interactively (optional `/selcy-brainstorm`, `/selcy-sdd`, design approval, optional `/selcy-deploy`), enforces `design cadence: upfront-all \| per-feature` mechanically, delegates isolated worktree waves (`scripts/milestone-git.py`, `scripts/wave-plan.py`) via native subagents, Orca workers, or `scripts/runner.py`, delivers a probed **Progressive Validation Packet** after every feature/wave, runs distinct-model milestone review + live CSS token parity, and stops at one human PR into `main`. Uses `context/.orchestrator-state.json` by default; Hermes Kanban is an optional background adapter. |
+| `selcy-orchestrator-ops` | orchestrator | Human-invoked on-call supervisor for stalled `selcy-orchestrator` runs — works with both universal `context/.orchestrator-state.json` state (any AI agent) and optional Hermes Kanban boards. Diagnoses turn-budget timeouts, hallucinated commits, builder `context/` contract forgery, quota outages, and token spend (`scripts/session-cost.py`) without ever editing application code or answering owed decisions. |
 
 ---
 
@@ -103,7 +103,7 @@ npx skills@latest add selcy-ai/skills --list
 
 **One trade-off to know.** `npx skills add` copies every skill in the repo, so each agent receives all fourteen even if it will only use a few. The unused ones sit idle; a skill never loads unless its trigger fires. This is the cost of keeping unrelated skills in one repo instead of one repo per skill.
 
-The two orchestrator skills have an extra step the others do not. It needs a Hermes profile and the kanban toolset, because the dispatcher is what spawns it. If you only want the spec-driven loop, never set up Hermes; `selcy-orchestrator` will not fire. Full walkthrough: **[docs/orchestrator-runbook.md](docs/orchestrator-runbook.md)**.
+All fourteen skills — including `/selcy-orchestrator` and `/selcy-orchestrator-ops` — now work out of the box on **any AI coding agent** (Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code, or Hermes) using portable JSON state (`context/.orchestrator-state.json` via `scripts/orch-state.py`). Hermes Kanban (`hermes tools enable kanban`) is purely an **optional background autopilot adapter** if you want 60-second unattended ticks inside Hermes. Full walkthrough: **[docs/orchestrator-runbook.md](docs/orchestrator-runbook.md)**.
 
 **`@` or `/`?** This README writes skill invocations as `/selcy-implement` because that is the convention most coding agents use. OpenCode, in the configuration where `/` is reserved for harness commands (`/compact`, `/clear`), loads skills with `@` instead. Both are the same skill, one character different. `/selcy-orchestrator` detects which prefix the harness inside `opencode run` actually loads, **once per project**, records it durably (card comment, card metadata, `context/progress-tracker.md`), and reuses it for every delegation after that — build, resume, review, test, every feature. It never tries both, never invents a third form, and if detection returns nothing it blocks and asks you rather than guessing.
 
@@ -478,39 +478,40 @@ The bundle is a set of contracts. A standards file is a contract every feature s
 
 Skip step 2 only when you already know which features your edit touches. Run it when you do not. Editing `error-handling.md` touches every feature, since every server action uses the contract, so that is a case where sync is the safety net that matters.
 
-### `/selcy-orchestrator` — the unattended loop
+### `/selcy-orchestrator` — the universal end-to-end loop
 
-**Run after `/selcy-sdd` and you approve the plan.** It replaces the human in the per-feature loop.
+**Run on any AI coding agent — from a rough idea or an approved `context/` bundle through design, delegated parallel implementation, distinct-model review, milestone PR, and optional deploy.**
 
-The loop is deliberately one feature per chat, and a human opening a new chat per feature is the bottleneck on a seven feature project. The loop's safety does not come from the human being present each time; it comes from the contract being in the files. This skill drives that loop mechanically, and stops the moment the contract cannot answer a question.
+`scripts/orch-state.py detect` automatically detects your host (Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code, or Hermes), installed runners, design tools, and current project stage. Human-gated stages (optional `/selcy-brainstorm`, `/selcy-sdd`, UI prototype approval, milestone PR merge, optional `/selcy-deploy`) run interactively with you; code-writing and code-reviewing stages are delegated to isolated workers (`../wt-<NN>` worktrees via native subagents, Orca workers, or `scripts/runner.py`) enforced by zero-token gates.
 
-**Prerequisites.** All four must be true, or it stops and says which one is missing:
+**Prerequisites.** All four must hold before the first code delegation:
 
-1. A `context/` bundle exists in the project directory — written by `/selcy-sdd`, reverse-engineered by `/selcy-audit`, or carrying a change spec from `/selcy-sdd change`. Any of the three doors works.
-2. `context/progress-tracker.md` names a current goal that is a feature spec in `context/feature-specs/`.
-3. A supported runner (`opencode`, `claude`, `agy`, `codex`, or `gemini`) is on PATH and can run in the project directory. Delegation goes through `scripts/runner.py` (`opencode`, `claude`, and `agy` verified live; `codex` and `gemini` documented-only until probed), parallel overlap-safe issue waves are planned mechanically by `scripts/wave-plan.py`, and milestone integration branches / PR summaries go through `scripts/milestone-git.py`.
-4. The kanban toolset is enabled on the Hermes profile.
+1. A `context/` bundle exists (or the orchestrator guides `/selcy-brainstorm` → `/selcy-sdd` interactively with you first) and passes `scripts/verify-gate.py --mode bootstrap`.
+2. `context/progress-tracker.md` names a valid `Current Goal` in `context/feature-specs/` and records `## Models` (`build:`, `review:` ≠ `build:`, `test:`). For UI projects, `context/ui-context.md` records `design cadence: upfront-all` (generate & approve all UI prototypes before any coding) or `per-feature`.
+3. A verified delegation path is available: native host subagents, Orca workers, or a supported CLI runner on `PATH` (`opencode`, `claude`, `agy`, `codex`, `gemini` via `scripts/runner.py`).
+4. State is initialized in `context/.orchestrator-state.json` via `scripts/orch-state.py init` (plus optional Hermes Kanban cards only when running inside Hermes with `kanban` enabled).
 
-It never creates a bundle, never edits the feature list, and never runs `/selcy-sdd`, `/selcy-audit`, or `/selcy-sdd change`. If the bundle is missing, that is a human decision about what to build.
+After every merged feature or wave, the orchestrator emits a **Progressive Validation Packet** automatically — live preview URL verified with `scripts/orch-state.py probe-preview`, local dev login credentials, 2–4 plain-language *"what to look for and try"* steps, and (for UI features) `check-design-artifact.py --verify-live-css` token parity plus side-by-side Prototype vs Live screenshots.
 
-**The fourteen skills, and what the orchestrator does with each.** Two relationships, and getting them backwards is the failure mode — delegating a skill that should only be named means the worker makes a decision that belongs to the engineer, and naming a skill that should be delegated means the worker hand-rolls a worse version of it. Two of the fourteen sit outside this table: `/selcy-brainstorm`, which runs before any bundle exists, and `/selcy-orchestrator-ops`, which is the on-call layer around the board, not a stage in it.
+**The fourteen skills, and what the orchestrator does with each.** Every skill sits on one side of a clean boundary: human-gated stages run interactively directly with you (never answered on your behalf), while implementation, debugging, checking, testing, debt recording, and syncing delegate to isolated fresh contexts. `/selcy-orchestrator-ops` stays outside the loop as the human-invoked on-call recovery layer.
 
 | Skill | Relationship | Why |
 | --- | --- | --- |
-| `/selcy-sdd` | Never runs it. Names it. | Creating the bundle is a human decision about what to build. **One gated exception:** at bootstrap, when there is no `context/` bundle at all, the orchestrator runs it once — relaying its interview to you verbatim and waiting on your answers. After that, never again. |
-| `/selcy-audit` | Never runs it. Names it. | Same, on a codebase that already exists. |
-| `/selcy-sdd change` | Never runs it. Names it. | A deliberate change to a bundle that exists. The change spec it writes is worked like any feature. |
-| `/selcy-design` | **Delegates it — a stage, not an interrupt. Names the batch.** | A spec carrying a `## Design Reference` gets its design built **before its builder is spawned, in every wave, for every feature** — design-before-builder is how the loop was planned at `/selcy-sdd` time, so scheduling a builder without its design is skipping a step you already decided. `/selcy-design full` is only named — the all-in-one pass trades staleness for overview, and that trade-off is yours to accept, never imposed. |
-| `/selcy-implement` | **Delegates to it.** | The build session runs `/selcy-implement <NN>`, which resolves the feature, runs the input coverage gate, builds, runs Check When Done, updates the tracker, and commits. |
-| `/selcy-check` | **Delegates to it.** | The review stage runs `/selcy-check review`; `verify` is delegated when the desk check leaves an item unproven. |
-| `/selcy-test` | **Delegates to it.** | The test stage runs `/selcy-test <NN>` in its own session, on a different model than the one that built. It scopes from the feature's committed range — the `feat-<NN>` tag, then the commits since it went In Progress — because the builder already committed by the time the test stage runs. |
-| `/selcy-debug` | **Delegates to it, when the failure is a bug.** | A bug is the code disagreeing with a contract already written down, so correct is already defined and the fix is execution, not decision. The worker resumes the build session on `/selcy-debug`, capped at two fix rounds per feature. When the failure is a question the bundle cannot answer, this skill stays named and the worker blocks. |
-| `/selcy-grill` | Never runs it. Names it. | When the block is an owed decision, this is how the engineer settles it properly. |
-| `/selcy-debt` | **Delegates to it — record only.** | Writing a pre-existing finding to `context/debt.md` with an owner and evidence is clerical work with no decision in it, and the skill never fixes anything by contract. It blocks only when the finding lands inside this feature's own critical path. |
-| `/selcy-sync` | **Delegates to it, after each wave lands.** | Reconciling the tracker and detecting drift is read-and-report work; it never rewrites a spec. When it reports stale specs, regenerating them is `/selcy-sdd`'s job — the worker reports the list and names `/selcy-sdd specs`. |
-| `/selcy-deploy` | Never runs it. Names it. | Deploying is the handoff boundary — preflight, secrets, and the deploy record are the owner's call, not the worker's. |
+| `/selcy-brainstorm` | **Interactive direct (Stage 0, optional).** | Helps shape a vague idea into `docs/prd.md` with your answers before SDD starts. |
+| `/selcy-sdd` | **Interactive direct (Stage 1).** | Interviews you verbatim to lock standards, `design cadence: upfront-all \| per-feature`, and feature specs. |
+| `/selcy-audit` | **Interactive direct (brownfield > 5 features).** | Reverse-engineers `context/` from real code on unfamiliar multi-milestone repos. |
+| `/selcy-sdd change` | **Interactive direct (scoped brownfield `<= 5` CRs).** | Interviews a deliberate change, computes blast radius, and writes one change spec worked like any feature. |
+| `/selcy-design` | **Delegates (or runs in host MCP) + mechanical approval gate.** | Runs `/selcy-design full` before ANY coding when `design cadence: upfront-all`, or per UI feature when `per-feature`. Implementation stays blocked until `check-design-artifact.py` passes and you approve (`orch-state.py approve-design`). |
+| `/selcy-implement` | **Delegates to isolated worker (`../wt-<NN>`).** | Pointer-only invocation running the input-coverage gate, building, checking `## Check When Done`, updating tracker, and committing. |
+| `/selcy-check` | **Delegates to fresh distinct-model worker (`review:` ≠ `build:`).** | Runs consolidated 4-lens + standing DoD review (`review milestone <slug>`), live browser `verify`, `--verify-live-css` parity, and `security-scan.py`. |
+| `/selcy-test` | **Delegates (risk-triggered in milestone mode).** | Fresh session on `<test-model>` when builder tests miss critical invariants, Tests lens flags gaps, or brownfield code changed. |
+| `/selcy-debug` | **Delegates on contract-defined bugs (max 2 rounds).** | Resumes the same build session when code disagrees with a written contract; blocks immediately on owed decisions. |
+| `/selcy-grill` | **Interactive direct / named on owed decisions.** | Settling an open decision belongs strictly to the engineer. |
+| `/selcy-debt` | **Delegates (`record` only).** | Logs out-of-scope bugs/gotchas in `context/debt.md` without modifying app code. |
+| `/selcy-sync` | **Delegates after each wave lands.** | Reconciles `progress-tracker.md` and detects standards-to-spec drift; names `/selcy-sdd specs` if stale specs appear. |
+| `/selcy-deploy` | **Interactive direct (Stage 6, optional).** | Offered explicitly after you merge the milestone PR into `main`; never deploys unattended. |
 
-The rule behind the table: the orchestrator delegates work, and names decisions. Seven rows delegate — design (when the spec carries a `## Design Reference`), implement, check, test, debug on a bug, debt's record pass, and sync's drift pass after each wave. Five rows name — sdd, audit, sdd change, grill, and deploy. `selcy-design full` is a named sub-case, not a sixth naming row: the batch trade-off is the engineer's, never imposed. Every one of the twelve appears in exactly one. Not in the table at all: `/selcy-brainstorm` (before any bundle exists) and `/selcy-orchestrator-ops` (the on-call layer around the board, driven by you). Same source as the skill: **[the routing section of `selcy-orchestrator`](skills/orchestrator/selcy-orchestrator/SKILL.md)** — if the skill and this README ever disagree, the skill is the contract.
+Same source as the skill: **[the routing section of `selcy-orchestrator`](skills/orchestrator/selcy-orchestrator/SKILL.md)** — if the skill and this README ever disagree, the skill is the contract.
 
 **The loop it runs:**
 
@@ -647,7 +648,7 @@ Any Agent Skills client: Claude Code, OpenCode, Codex, Cursor, GitHub Copilot, G
 
 `/selcy-design` works both with Open Design MCP and without it. When no Open Design MCP server is running, installing **[Impeccable](https://github.com/pbakaus/impeccable)** (`npx impeccable install`, Apache-2.0, zero account) enables the recommended `impeccable-prototype` backend and 63-rule `impeccable detect` integration inside `check-design-artifact.py`. Teams without either tool can still opt into `static-html-fallback` with SELCy's built-in mechanical quality bar (legacy `antislop*` + `ui-ux-pro-max` companion profiles remain supported as well).
 
-`/selcy-orchestrator` is the exception. It additionally requires a Hermes profile with the kanban toolset (or Hybrid mode without it) and one supported runner on PATH. See **[docs/orchestrator-runbook.md](docs/orchestrator-runbook.md)**.
+`/selcy-orchestrator` works across **all AI coding agents** (Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code, and Hermes) using Python 3, `git`, and universal JSON state (`context/.orchestrator-state.json` via `scripts/orch-state.py`), with Hermes Kanban supported as an optional background autopilot adapter. See **[docs/orchestrator-runbook.md](docs/orchestrator-runbook.md)**.
 
 ## Verifying this repo
 

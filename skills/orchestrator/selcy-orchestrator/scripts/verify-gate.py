@@ -166,6 +166,101 @@ def spec_requires_design(spec_path: pathlib.Path) -> bool:
     return bool(body) and body.lower() not in ("none", "none.")
 
 
+DESIGN_CADENCE_RE = re.compile(
+    r"(?:^|\*\*|\b)design\s+cadence(?:\*\*)?\s*:\s*`?(upfront-all|per-feature)`?",
+    re.I | re.M,
+)
+
+
+def load_orch_state(project_dir: pathlib.Path) -> dict | None:
+    st_path = project_dir / "context" / ".orchestrator-state.json"
+    if not st_path.is_file():
+        return None
+    try:
+        return json.loads(st_path.read_text(encoding="utf-8", errors="replace"))
+    except Exception:
+        return None
+
+
+def read_design_cadence(project_dir: pathlib.Path, orch_state: dict | None) -> str:
+    ui_ctx = project_dir / "context" / "ui-context.md"
+    if ui_ctx.is_file():
+        m = DESIGN_CADENCE_RE.search(ui_ctx.read_text(encoding="utf-8", errors="replace"))
+        if m:
+            return m.group(1).lower()
+    if orch_state and orch_state.get("design_cadence") in ("upfront-all", "per-feature"):
+        return str(orch_state["design_cadence"]).lower()
+    return "per-feature"
+
+
+def check_feature_design_artifacts(
+    project_dir: pathlib.Path,
+    feat_id: str,
+    spec_name: str,
+    design_sec: str,
+    orch_state: dict | None,
+    errors: list[str],
+    warnings: list[str],
+    *,
+    prefix: str = "Design gate",
+) -> None:
+    design_dir = project_dir / "design"
+    design_notes = sorted(design_dir.glob(f"{feat_id}-*.md")) if design_dir.is_dir() else []
+    declined = False
+    if not design_notes:
+        errors.append(
+            f"{prefix}: {spec_name} carries '## Design Reference' but design/{feat_id}-*.md is missing"
+        )
+    else:
+        note_txt = design_notes[0].read_text(encoding="utf-8", errors="replace")
+        declined = "DECLINED" in note_txt.splitlines()[0] if note_txt.splitlines() else False
+        ref_htmls = sorted(design_dir.glob(f"{feat_id}-*-ref.html"))
+        if not declined:
+            if not ref_htmls:
+                errors.append(
+                    f"{prefix}: design/{feat_id}-*-ref.html is missing for non-declined design feature {feat_id}"
+                )
+            else:
+                for rh in ref_htmls:
+                    if rh.is_symlink() and not rh.exists():
+                        errors.append(
+                            f"{prefix}: broken symlink {rh.name} for feature {feat_id}"
+                        )
+                    elif not rh.is_file() or rh.stat().st_size == 0:
+                        errors.append(
+                            f"{prefix}: empty reference artifact {rh.name} for feature {feat_id}"
+                        )
+            m_be = re.search(
+                r"(?:^|\*\*|\b)design\s+backend(?:\*\*)?\s*:\s*`?([A-Za-z0-9._-]+)`?",
+                note_txt,
+                re.I | re.M,
+            )
+            if not m_be:
+                warnings.append(
+                    f"{prefix}: {design_notes[0].name} omits explicit 'design backend:' declaration"
+                )
+            elif m_be.group(1).lower() in ("pen", "pen.dev"):
+                errors.append(
+                    f"{prefix}: {design_notes[0].name} declares retired design backend '{m_be.group(1)}'"
+                )
+            pngs = sorted(design_dir.glob(f"{feat_id}-*.png"))
+            if not pngs and not re.search(r"screenshots?\s+skipped", note_txt, re.I):
+                warnings.append(
+                    f"{prefix}: no design/{feat_id}-*.png screenshot found (and 'screenshots skipped' not disclosed in {design_notes[0].name})"
+                )
+    if f"feature {feat_id} designed" not in design_sec.lower():
+        errors.append(
+            f"{prefix}: progress-tracker.md '## Design' has no 'feature {feat_id} designed' entry"
+        )
+    if not declined and orch_state:
+        f_entry = (orch_state.get("features") or {}).get(feat_id)
+        if isinstance(f_entry, dict) and f_entry.get("design_approved") is False:
+            errors.append(
+                f"{prefix}: feature {feat_id} prototype has not been approved by the engineer yet "
+                f"(run `orch-state.py approve-design --feature {feat_id}` after approval)"
+            )
+
+
 def count_review_findings(rev_text: str) -> dict[str, int]:
     """Count real review findings by severity without false hits on headings or negations.
 
@@ -526,56 +621,42 @@ def main() -> int:
                         "progress-tracker.md '## Models' has no recorded build: model yet (ask engineer before first delegation)"
                     )
 
-                # Pre-build Design Reference gate
-                if needs_design:
-                    design_dir = project_dir / "design"
-                    design_notes = sorted(design_dir.glob(f"{nn}-*.md")) if design_dir.is_dir() else []
-                    if not design_notes:
-                        errors.append(
-                            f"Design gate: {spec_path.name} carries '## Design Reference' but design/{nn}-*.md is missing"
+                # Pre-build Design Reference gate (supports both per-feature and upfront-all cadence)
+                orch_state = load_orch_state(project_dir)
+                design_cadence = read_design_cadence(project_dir, orch_state)
+                design_sec = sections.get("Design", "")
+                if design_cadence == "upfront-all":
+                    specs_dir = project_dir / "context" / "feature-specs"
+                    all_ui_specs = [
+                        sp for sp in sorted(specs_dir.glob("*.md"))
+                        if re.match(r"^(\d{2}[a-z]?)-", sp.name) and spec_requires_design(sp)
+                    ] if specs_dir.is_dir() else []
+                    for sp in all_ui_specs:
+                        m_id = re.match(r"^(\d{2}[a-z]?)-", sp.name)
+                        if not m_id:
+                            continue
+                        ui_id = m_id.group(1).lower()
+                        check_feature_design_artifacts(
+                            project_dir,
+                            ui_id,
+                            sp.name,
+                            design_sec,
+                            orch_state,
+                            errors,
+                            warnings,
+                            prefix="Design gate (upfront-all)",
                         )
-                    else:
-                        note_txt = design_notes[0].read_text(encoding="utf-8", errors="replace")
-                        declined = "DECLINED" in note_txt.splitlines()[0] if note_txt.splitlines() else False
-                        ref_htmls = sorted(design_dir.glob(f"{nn}-*-ref.html"))
-                        if not declined:
-                            if not ref_htmls:
-                                errors.append(
-                                    f"Design gate: design/{nn}-*-ref.html is missing for non-declined design feature {nn}"
-                                )
-                            else:
-                                for rh in ref_htmls:
-                                    if rh.is_symlink() and not rh.exists():
-                                        errors.append(
-                                            f"Design gate: broken symlink {rh.name} for feature {nn}"
-                                        )
-                                    elif not rh.is_file() or rh.stat().st_size == 0:
-                                        errors.append(
-                                            f"Design gate: empty reference artifact {rh.name} for feature {nn}"
-                                        )
-                            m_be = re.search(
-                                r"(?:^|\*\*|\b)design\s+backend(?:\*\*)?\s*:\s*`?([A-Za-z0-9._-]+)`?",
-                                note_txt,
-                                re.I | re.M,
-                            )
-                            if not m_be:
-                                warnings.append(
-                                    f"Design gate: {design_notes[0].name} omits explicit 'design backend:' declaration"
-                                )
-                            elif m_be.group(1).lower() in ("pen", "pen.dev"):
-                                errors.append(
-                                    f"Design gate: {design_notes[0].name} declares retired design backend '{m_be.group(1)}'"
-                                )
-                            pngs = sorted(design_dir.glob(f"{nn}-*.png"))
-                            if not pngs and not re.search(r"screenshots?\s+skipped", note_txt, re.I):
-                                warnings.append(
-                                    f"Design gate: no design/{nn}-*.png screenshot found (and 'screenshots skipped' not disclosed in {design_notes[0].name})"
-                                )
-                    design_sec = sections.get("Design", "")
-                    if f"feature {nn} designed" not in design_sec.lower():
-                        errors.append(
-                            f"Design gate: progress-tracker.md '## Design' has no 'feature {nn} designed' entry"
-                        )
+                elif needs_design:
+                    check_feature_design_artifacts(
+                        project_dir,
+                        nn,
+                        spec_path.name,
+                        design_sec,
+                        orch_state,
+                        errors,
+                        warnings,
+                        prefix="Design gate",
+                    )
 
             if args.mode == "post-build":
                 completed = sections.get("Completed", "")
@@ -593,21 +674,27 @@ def main() -> int:
                 if has_git:
                     rc_st, status_out = run_git(project_dir, "status", "--porcelain")
                     if rc_st == 0 and status_out:
-                        dirty_lines = status_out.splitlines()
-                        # Detect contract forgery under context/ specifically
-                        forged = [
-                            ln for ln in dirty_lines
-                            if "context/" in ln.replace("\\", "/")
-                            and "context/.reviews/" not in ln.replace("\\", "/")
+                        dirty_lines = [
+                            ln for ln in status_out.splitlines()
+                            if ln.strip()
+                            and not ln.replace("\\", "/").strip().endswith("context/.orchestrator-state.json")
                         ]
-                        if forged:
+                        if dirty_lines:
+                            # Detect contract forgery under context/ specifically
+                            forged = [
+                                ln for ln in dirty_lines
+                                if "context/" in ln.replace("\\", "/")
+                                and "context/.reviews/" not in ln.replace("\\", "/")
+                                and "context/.orchestrator-state.json" not in ln.replace("\\", "/")
+                            ]
+                            if forged:
+                                errors.append(
+                                    "Contract drift / forgery suspected: uncommitted changes in context/ contracts: "
+                                    + "; ".join(forged)
+                                )
                             errors.append(
-                                "Contract drift / forgery suspected: uncommitted changes in context/ contracts: "
-                                + "; ".join(forged)
+                                f"Working tree is not clean ({len(dirty_lines)} dirty file(s)) — possible hallucinated commit"
                             )
-                        errors.append(
-                            f"Working tree is not clean ({len(dirty_lines)} dirty file(s)) — possible hallucinated commit"
-                        )
 
                     if args.expected_branch:
                         rc_br, cur_branch = run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")

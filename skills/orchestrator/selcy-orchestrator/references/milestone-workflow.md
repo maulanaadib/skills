@@ -50,8 +50,9 @@ python3 <skill-dir>/scripts/milestone-git.py merge-feature \
 Once all features in the milestone are merged onto `milestone/m1-auth`, run the non-builder brakes **once** across the integrated branch (`main..milestone/m1-auth`):
 
 1. **Independent 4-lens + standing DoD review (`<review-model>` != `<build-model>`):** run `@selcy-check review milestone m1-auth` scoped to production code and migrations first (`git diff main..HEAD -- ':!test/**' ':!context/**'`, inspecting test files selectively under the Tests lens), writing `context/.reviews/milestone-m1-auth.md` with `Reviewer-Model: <review-model>`, ranked findings, and every `## Definition of Done` item answered, then commit it. Fix any `blocks close` findings via `@selcy-debug` before finishing.
-2. **Risk-triggered independent tests (`<test-model>`):** run `@selcy-test` on `milestone/m1-auth` **only** when builder tests miss a `testing-standards.md` critical invariant (auth, money, permissions, migrations/jobs), when the Tests lens flags a coverage gap, or on brownfield `/selcy-sdd change` work — and commit any added test files. Skip redundant cold-context `@selcy-test` sessions when builder tests already pass and cover every critical invariant.
-3. **Deterministic security scan:** run `security-scan.py --write-check-md docs/CHECK.md` (and fill the STRIDE table when touching auth/PII/money).
+2. **UI Live Token Parity & Visual Fidelity (for UI features):** run `check-design-artifact.py "<project-dir>" --feature <NN> --verify-live-css <ui-src-dir>` and verify side-by-side Prototype vs Live screenshots (`1360x900` & `390x844`) so implemented CSS/layout matches the approved `-ref.html` contract.
+3. **Risk-triggered independent tests (`<test-model>`):** run `@selcy-test` on `milestone/m1-auth` **only** when builder tests miss a `testing-standards.md` critical invariant (auth, money, permissions, migrations/jobs), when the Tests lens flags a coverage gap, or on brownfield `/selcy-sdd change` work — and commit any added test files. Skip redundant cold-context `@selcy-test` sessions when builder tests already pass and cover every critical invariant.
+4. **Deterministic security scan:** run `security-scan.py --write-check-md docs/CHECK.md` (and fill the STRIDE table when touching auth/PII/money).
 
 ### 4. Finish the milestone and stop for human review
 

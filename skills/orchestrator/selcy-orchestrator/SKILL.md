@@ -1,218 +1,180 @@
 ---
 name: selcy-orchestrator
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Agent
-description: "Automates the per-feature SELCy build loop unattended: bootstraps a DAG of kanban cards from context/progress-tracker.md, delegates each feature to opencode run (@selcy-implement, independent @selcy-check review, independent @selcy-test), resumes interrupted build sessions, runs up to two @selcy-debug fix rounds on contract-defined bugs, and blocks on owed decisions. Use after approving a /selcy-sdd, /selcy-audit, or /selcy-sdd change bundle when you want autonomous execution."
+description: "Universal end-to-end SELCy orchestrator for any AI coding agent (Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code, or Hermes): auto-detects host and pipeline stage, guides optional brainstorm/PRD and SDD interactively, enforces upfront-all or per-feature UI design approval, automates the per-feature build loop unattended via universal JSON state (or optional Hermes kanban DAG cards) delegating @selcy-implement, independent @selcy-check review, and independent @selcy-test via native subagents or opencode run / runner.py, resumes interrupted build sessions, runs up to two @selcy-debug fix rounds on contract-defined bugs, blocks on owed decisions, opens a milestone PR, and offers optional deploy. Use when orchestrating a SELCy project end to end or automating an approved /selcy-sdd, /selcy-audit, or /selcy-sdd change bundle."
 ---
 
-# selcy-orchestrator — Autonomous Feature-Loop Runner
+# selcy-orchestrator — Universal End-to-End SELCy Manager
 
 ## Overview
 
-The automation manager above the SELCy skill suite. Once a `context/` bundle exists and the engineer approves the plan, this skill turns remaining features into a dependency-ordered kanban board (or hybrid wave loop) and drives each feature through design, build, independent review, independent testing, and mechanical verification — stopping immediately whenever the written contract cannot answer a question.
+The single entry-point manager above the SELCy skill suite, designed for **every AI coding agent** (Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code, and Hermes). It detects where the project sits in the lifecycle, runs **human-gated stages** directly in conversation (Brainstorm, SDD/Audit/Change, design approval, milestone PR merge, optional Deploy), and delegates **code-writing and code-reviewing stages** to isolated workers (`../wt-<NN>` worktrees via native subagents, Orca workers, or `scripts/runner.py`) enforced by zero-token mechanical gates (`scripts/orch-state.py`, `scripts/wave-plan.py`, `scripts/verify-gate.py`, `scripts/milestone-git.py`).
+
+By default, durable execution state lives in **`context/.orchestrator-state.json`** (managed by `scripts/orch-state.py`). **Hermes Kanban** is supported purely as an optional background adapter ([references/hermes-kanban-backend.md](references/hermes-kanban-backend.md)) when running inside Hermes with kanban enabled.
 
 ## When to Use
 
-- After `/selcy-sdd`, `/selcy-audit`, or `/selcy-sdd change` produces an approved `context/` bundle and you want unattended multi-feature execution (**Phase A: Bootstrap**).
-- Automatically when the Hermes gateway dispatcher spawns a worker tick for a `ready` feature card (**Phase B: Worker Loop**).
+- You want one guided, end-to-end SELCy run from a rough idea (`docs/prd.md`) or empty folder through SDD, UI prototyping, delegated parallel implementation, independent distinct-model review, milestone PR, and optional deploy.
+- After `/selcy-sdd`, `/selcy-audit`, or `/selcy-sdd change` produces an approved `context/` bundle and you want autonomous multi-feature wave execution.
+- Automatically when an optional Hermes gateway dispatcher spawns a worker tick for a `ready` kanban card.
 
 **When NOT to use:**
 
-- You want to inspect and steer every feature manually between chats (run `/selcy-implement NN` per chat instead).
-- You need to diagnose or unstick a stalled board from the outside (use `/selcy-orchestrator-ops`).
-- You want to rewrite specs or settle open design choices (use `/selcy-sdd change` or `/selcy-grill`).
+- One-file edits, typo fixes, or throwaway spikes (skip SELCy completely).
+- You want to invoke `/selcy-implement NN` manually one chat at a time without wave automation.
+- Diagnosing or recovering a stalled orchestration run from the outside (use `/selcy-orchestrator-ops`).
 
-## Session Contract & Stateless Worker Rules
+## Step 0: Auto-Detect Host, Tools, and Pipeline Stage
 
-Every `opencode run` is titled with the project's **session prefix** (derived once from the project directory basename — e.g. `inventory`, `weather-dashboard` — and recorded in `context/progress-tracker.md` and the first card; never mix two prefixes in one project):
+Always run the deterministic detector first — never guess whether Hermes, Orca, T3 Code, runners, or `context/` are present:
 
-| Stage | Session Title (`<prefix>` = project slug) | Resumed? | Why |
+```bash
+python3 <skill-dir>/scripts/orch-state.py detect "<project-dir>"
+```
+
+1. **Host & state backend:** `hermes_kanban_active: true` → offer [references/hermes-kanban-backend.md](references/hermes-kanban-backend.md) alongside `context/.orchestrator-state.json`; otherwise use **universal JSON state** (`context/.orchestrator-state.json`) automatically without mentioning Hermes commands.
+2. **Delegation adapter:** follow [references/delegation-backends.md](references/delegation-backends.md) to pick Native Subagent, Orca Workers, or `scripts/runner.py` (`opencode`, `claude`, `agy`, `codex`, `gemini`) — confirm once with the engineer and record via `scripts/orch-state.py init`.
+3. **Smart pipeline entry:** route directly to the detected `pipeline.stage`:
+   - `empty` → ask once whether to run **Stage 0 (`/selcy-brainstorm` → `docs/prd.md`)** or jump straight to **Stage 1 (`/selcy-sdd` / `/selcy-sdd lite` / `/selcy-audit` / `/selcy-sdd change`)**.
+   - `prd-only` → start at **Stage 1** reading `docs/prd.md`.
+   - `needs-bootstrap` → run **Phase A** ([references/phase-a-bootstrap.md](references/phase-a-bootstrap.md)).
+   - `needs-upfront-design` → run **Stage 2** (`/selcy-design full` + engineer approval) before any implementation.
+   - `ready-for-waves` → run **Phase B** (`B0`–`B4`) per wave.
+   - `ready-for-milestone-review` / `ready-for-finish` → jump to **Stage 4–5**.
+
+## End-to-End Lifecycle: Direct vs Delegated Boundaries
+
+Human decisions stay interactive inside the orchestrator; implementation, debugging, testing, and independent review are **always delegated** to isolated fresh contexts.
+
+| Stage | Skill / Action | Executed By | Mandatory Gate / Brake |
 | --- | --- | --- | --- |
-| **Build** | `<prefix>-<NN>-<slug>` | **Yes (`--session`)** | Preserves accumulated bundle reading and partial progress across crashes or debug rounds. Never fork `-r1` / `-build2` siblings. |
-| **Review** | `<prefix>-milestone-<slug>-review` (default in milestone mode) or `<prefix>-<NN>-<slug>-review` / `<prefix>-w<N>-review` | **No, always new** | Fresh session on a **different model** than `build:` so the reviewer never inherits builder rationalizations. |
-| **Test** | `<prefix>-milestone-<slug>-test` or `<prefix>-<NN>-<slug>-test` | **No, always new** | Separate session on `<test-model>` writing tests from `testing-standards.md` and the spec rather than builder assumptions. |
-| **Verify** | `<prefix>-<NN>-<slug>-verify` | **No, on-demand** | Spawned only when desk verification leaves a `Check When Done` item unproven; record its session ID on the card. |
-
-**The worker has zero memory between dispatcher ticks.** Persist everything the next tick needs before your turn ends:
-- **Build session ID** → card comment + card metadata, written **immediately when `opencode run` starts** (before waiting for completion).
-- **Build-harness skill prefix (`@` or `/`) & project session prefix** → card comment, card metadata, and `context/progress-tracker.md` (detected once per project, reused everywhere).
-- **Role models (`build:`, `review:`, `test:`) & concurrency limit** → `## Models` in `context/progress-tracker.md` + first card.
-- **Block reasons, resume commands, and completion reports** → written **both** to the card and to the incoming chat gateway reply (`Telegram`, `Discord`, or active chat) so the engineer is notified immediately.
-- If a prior chat rule is missing from this skill, the card, and `context/`, report that you do not have it rather than guessing.
-
-## Prerequisites (All Six Must Hold Before Delegating)
-
-1. **`context/` bundle exists** (from `/selcy-sdd`, `/selcy-audit`, or `/selcy-sdd change`). *Single bootstrap exception:* when `context/` is absent at Phase A0, relay `/selcy-sdd` once verbatim (see [references/phase-a-bootstrap.md](references/phase-a-bootstrap.md)).
-2. **`context/progress-tracker.md` passes mechanical bootstrap check** and names a valid `Current Goal` in `context/feature-specs/`:
-   ```bash
-   python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode bootstrap
-   ```
-3. **A supported agent runner is on `PATH`** and executable in `<project-dir>`: `opencode`, `claude` (Claude Code), `codex` (Codex CLI), `agy` (Antigravity CLI), or `gemini` (Gemini CLI). Record the choice as `runner:` in `## Models`. Every delegation goes through `scripts/runner.py <runner> spawn|resume` ([references/runners.md](references/runners.md)); the `opencode run` lines in this file are what the `opencode` adapter expands to.
-4. **Kanban toolset enabled** on the active Hermes profile (`hermes tools enable kanban`) for autopilot mode — whichever profile runs this skill *is* the worker. Without kanban tools, run **Hybrid mode** ([references/scheduling-and-waves.md](references/scheduling-and-waves.md)).
-5. **Live delegation probe passes once before the first build** (never substitute `--help`):
-   ```bash
-   python3 <skill-dir>/scripts/runner.py <runner> spawn --project-dir "<project-dir>" --title "<prefix>-probe-ready" --prompt "echo ready"
-   ```
-   Stop on non-zero exit or if stdout prints usage / `Unrecognized flag` / error text. Then confirm once that the runner resolves a skill invocation (`--skill selcy-sync`, read-only) instead of treating it as plain text. (opencode equivalent: `cd "<project-dir>" && opencode run --title "<prefix>-probe-ready" --auto "echo ready"`.)
-6. **Git repository exists, or degraded no-git mode is explicitly acknowledged:** if `<project-dir>` is not a git repo, ask the engineer whether to run `git init` now or proceed degraded (`--no-git` on `verify-gate.py`, whole-file review, mtime test window, disk-only artifact checks, labeled `"running degraded, no git"` in every report).
+| **0. Brainstorm** *(optional)* | `/selcy-brainstorm` → `docs/prd.md` | **Direct in orchestrator** | Engineer approves MVP scope & non-goals |
+| **1. Contract Bundle** | `/selcy-sdd`, `/selcy-audit`, or `/selcy-sdd change` | **Direct in orchestrator** | Engineer approves plan + locks `design cadence: upfront-all \| per-feature` + `verify-gate.py --mode bootstrap` |
+| **2. UI Design Prototypes** *(UI features only)* | `/selcy-design full` (`upfront-all`) or `/selcy-design NN` (`per-feature`) | **Direct (if host MCP) or Delegated worker** | `check-design-artifact.py` passes + **explicit engineer approval** recorded via `orch-state.py approve-design` |
+| **3. Wave Implementation & Debug** | `/selcy-implement NN`, up to 2× `/selcy-debug`, `/selcy-sync` | **Delegated worker** (`../wt-<NN>`, 1 feature = 1 worker) | `verify-gate.py pre-build` & `post-build` + `milestone-git.py merge-feature` + **Progressive Validation Packet** |
+| **4. Distinct-Model Review, Parity & Test** | `/selcy-check review milestone <slug>`, `verify`, `security`, risk-triggered `/selcy-test` | **Delegated fresh worker (`review:` ≠ `build:`)** | `0` open `blocks-close` + `Reviewer-Model != build` + `check-design-artifact.py --verify-live-css` + all DoD answered |
+| **5. Milestone PR** | `milestone-git.py finish` | **Direct in orchestrator** | Opens 1 PR `milestone/<slug>` → `main` and **STOPS** (never auto-merges into `main`) |
+| **6. CI & Deploy** *(optional)* | `/selcy-deploy ci`, `/selcy-deploy` | **Direct in orchestrator** | Offered explicitly after PR merge; engineer confirms env/secrets before any deploy |
 
 ## The Fourteen Skills — Routing Contract
 
-This suite contains **fourteen skills**. Two sit outside worker routing altogether: `/selcy-brainstorm` (runs before any project directory or bundle exists) and `/selcy-orchestrator-ops` (the human-driven on-call layer around a stalled board). For the **twelve routable skills**, the manager rule is absolute: **execute against written contracts; never author or rewrite contracts.**
+This suite contains **fourteen skills**. Excluding `selcy-orchestrator` itself and `/selcy-orchestrator-ops` (the human-invoked on-call recovery layer), the **twelve routable skills** under `software-engineer/` follow one absolute boundary: **human decisions stay interactive; code execution and verification delegate to isolated workers; never invent business rules or edit `context/` contracts to match buggy code.**
 
-| Skill | Orchestrator Action | Contract Boundary |
-| --- | --- | --- |
-| `/selcy-sdd` | **Names only** *(1 gated A0 bootstrap relay)* | Choosing what to build is the engineer's decision. |
-| `/selcy-audit` | **Names only** | Full brownfield bundle creation — reserve for unfamiliar or multi-milestone (`> 5` features) repos that lack enduring standards. |
-| `/selcy-sdd change` | **Names only** | Default brownfield entry for scoped changes (`<= 5` CRs) on an existing tested repo (blast-radius mode — skip full `/selcy-audit` first); its change specs build like any feature. |
-| `/selcy-design` | **Delegates before builder** *(names `full`)* | Required stage whenever a spec has `## Design Reference` and lacks `design/NN-*.md` + tracker `## Design` line. `/selcy-design full` batch trade-off is named only, never imposed. |
-| `/selcy-implement` | **Delegates** | Runs `<prefix><NN>` build session with the mechanical input-coverage gate. |
-| `/selcy-check` | **Delegates** | Runs `review` on every feature/wave (different model); runs `verify` on demand when an item is unproven. |
-| `/selcy-test` | **Delegates** | Runs `<NN>` in a fresh session on `<test-model>`, scoping from the feature's committed tag/range. |
-| `/selcy-debug` | **Delegates on contract-defined bugs** | Resumes the build session when code disagrees with a written contract (max 2 rounds; 3rd blocks). |
-| `/selcy-grill` | **Names only** | Settling an owed decision belongs strictly to the engineer. |
-| `/selcy-debt` | **Delegates (`record` only)** | Records pre-existing out-of-scope bugs/gotchas in `context/debt.md`; blocks only if on critical path. |
-| `/selcy-sync` | **Delegates after each wave** | Reconciles tracker and reports drift; if stale specs appear, names `/selcy-sdd specs <NN>`. |
-| `/selcy-deploy` | **Names only** | Deployment preflight, secrets, and client handoff sit at the owner boundary. |
+- **Interactive direct stages (human-gated):** `/selcy-brainstorm`, `/selcy-sdd`, `/selcy-audit`, `/selcy-sdd change`, `/selcy-grill`, `/selcy-deploy`.
+- **Delegated isolated workers:** `/selcy-design` (or direct when Open Design MCP lives in host), `/selcy-implement`, `/selcy-debug` (contract bugs only, max 2 rounds), `/selcy-check`, `/selcy-test`, `/selcy-debt` (`record` only), `/selcy-sync`.
 
-## Phase A: Bootstrap the Board (Human-Invoked Once)
+## Prerequisites Before First Code Delegation
 
-When invoked interactively in chat to set up orchestration for a project, read and execute **[references/phase-a-bootstrap.md](references/phase-a-bootstrap.md)** end to end (`A0` gate check → `A1` DAG card creation, concurrency & `## Models` prompts, LAN preview server + dev seed credentials → `A2` inert-mechanism disclosure, then exit without working cards).
+1. **Approved `context/` bundle** passes `python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode bootstrap`.
+2. **State initialized** via `python3 <skill-dir>/scripts/orch-state.py init "<project-dir>"` (plus Hermes kanban cards if using [references/hermes-kanban-backend.md](references/hermes-kanban-backend.md)).
+3. **Delegation backend verified once:**
+   - For CLI runners (`opencode`, `claude`, `agy`, `codex`, `gemini`): run live probe `python3 <skill-dir>/scripts/runner.py <runner> spawn --project-dir "<project-dir>" --title "<prefix>-probe-ready" --prompt "echo ready"` and confirm `--skill selcy-sync` resolves as a real skill (never plain text). See [references/runners.md](references/runners.md).
+   - For native host subagents or Orca workers: verify subagent worktree access and confirm how distinct-model review will run (native model switch or `scripts/runner.py` fallback).
+4. **Role models & cadence recorded** in `context/progress-tracker.md` (`## Models`: `runner:`, `build:`, `review:` ≠ `build:`, `test:`) and `context/ui-context.md` (`design cadence: upfront-all | per-feature` when UI features exist).
+5. **Git repository initialized** (or degraded `--no-git` mode explicitly acknowledged by the engineer).
 
-## Phase B: The Worker Loop (Dispatcher-Spawned per Ready Card)
+## Phase A: Bootstrap Orchestration (Once per Project)
 
-The gateway dispatcher spawns Phase B with `HERMES_KANBAN_TASK` and `HERMES_KANBAN_WORKSPACE`. Follow `B0` → `B4` strictly.
+Read and run **[references/phase-a-bootstrap.md](references/phase-a-bootstrap.md)** once after `context/` is approved (`A0` bootstrap gate + brownfield rule → `A1` `orch-state.py init`, `wave-plan.py`, `milestone-git.py start`, role models, concurrency limit, `design cadence`, LAN preview server + dev seed credentials → `A2` report ready state; in Hermes mode exit for the dispatcher, in universal mode proceed straight to Stage 2 / Phase B).
 
-### B0. Read Card, Audit Sessions, and Run Pre-Build Gate
+## Phase B: Stateless Worker Loop (Per Wave & Per Feature)
 
-1. Call `kanban_show()` to read card title (`Build <NN>: ...`), body, parent handoffs, and comment thread.
-2. **Session drift check:** inspect both the card comments and `opencode session list --format json` (in `<project-dir>`) for `<prefix>-<NN>`:
-   - Card has session ID → **resume** (`B1b`).
-   - Card has no ID, one matching `<prefix>-<NN>` session exists → adopt it, write it to the card, and **resume** (`B1b`).
-   - Multiple matching build sessions exist → adopt the most recent, list all duplicates in your report (never delete them), and **resume** (`B1b`).
-   - None exist → create once (`B1a`).
+Persist every session ID, design approval, preview URL, and block reason to `context/.orchestrator-state.json` (and card comments when using Hermes Kanban) before ending any turn.
+
+### B0. Audit Sessions, Compute Waves, and Enforce Design & Pre-Build Gates
+
+1. Compute overlap-safe waves mechanically:
+   ```bash
+   python3 <skill-dir>/scripts/wave-plan.py "<project-dir>" --pending-only --concurrency <N> --milestone <slug>
+   ```
+2. **Session drift check:** inspect `context/.orchestrator-state.json` (and `opencode session list --format json` when using `opencode`) for `<prefix>-<NN>`: if a build session already exists for feature `<NN>`, **resume** it (`B1b`); never fork duplicate `-r2` sessions.
 3. **Run mechanical pre-build gate:**
    ```bash
    python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode pre-build --feature <NN>
    ```
-   - If `verify-gate.py` reports missing design artifacts on a `## Design Reference` spec, load **[references/design-and-scouts.md](references/design-and-scouts.md#design-runner-and-handoff-gates)**, run `@selcy-design <NN>` first, enforce the prototype approval hand-back gate, and re-run `pre-build` before spawning the builder.
-   - If `verify-gate.py` flags a `_stale:_` spec marker or missing `build:` model in `## Models`, block (`B4`) and ask the engineer.
-4. For large read-only tasks (failed transcript triage, session forensics, wave-overlap checks, `context/` diff checks), use cheap read-only scouts per **[references/design-and-scouts.md](references/design-and-scouts.md#read-only-scouts)**.
+   - **Upfront-all cadence (`design cadence: upfront-all`):** `verify-gate.py` mechanically blocks **every** feature until **all** UI features (`needs_design: true`) have passing `design/XX-*.md` + `-ref.html` + `.png` (`check-design-artifact.py`) **and** explicit engineer approval (`orch-state.py approve-design --feature all`). Never jump to code before the engineer sees and approves all prototypes.
+   - **Per-feature cadence (`design cadence: per-feature`):** load [references/design-and-scouts.md](references/design-and-scouts.md#design-runner-and-handoff-gates), run `@selcy-design <NN>`, verify with `check-design-artifact.py`, obtain explicit engineer approval (`orch-state.py approve-design --feature <NN>`), commit artifacts on `milestone/<slug>`, and re-run `pre-build`.
+   - If `verify-gate.py` flags a `_stale:_` spec or missing `build:` model, block (`B4`) and ask the engineer.
+4. For large read-only triage (failed logs, overlap checks, `context/` diff audits), use cheap read-only scouts per [references/design-and-scouts.md](references/design-and-scouts.md#read-only-scouts).
 
-### B1. Delegate One Feature to `opencode run`
+### B1. Fan-Out Isolated Worktrees & Delegate One Feature per Worker
 
-Detect the build harness skill prefix (`@` vs `/`) once per project (from engineer input or `opencode.jsonc` / target harness docs — never assume the prefix used to invoke `selcy-orchestrator` in Hermes matches `opencode run`). Record it in the card and `context/progress-tracker.md`; if unknown, ask and block.
+Create one isolated worktree per parallel feature off `milestone/<slug>` ([references/scheduling-and-waves.md](references/scheduling-and-waves.md), [references/milestone-workflow.md](references/milestone-workflow.md)):
 
-**Runner:** the commands below are the `opencode` adapter's expansion. For any runner, call `scripts/runner.py <runner> spawn --project-dir <dir> --skill selcy-implement --args <NN> --title <prefix>-<NN>-<slug> --model <build-model>` (or `resume --session <id>`). It renders the skill prefix (`@`, `/`, `$`) itself, refuses to paraphrase the spec, and returns one JSON object; record its `session_id` on the card immediately. Where `session_id_source` is null (`agy`, `codex` without a thread event), treat the session as unrecoverable and rebuild from the card comments and `git` state instead of guessing an id.
+```bash
+python3 <skill-dir>/scripts/milestone-git.py feature-worktree \
+  --project-dir "<project-dir>" --milestone "<slug>" --feature "<NN>" --slug "<feat-slug>"
+```
 
-- **B1a — First delegation (create session):**
-  ```bash
-  cd "<project-dir>" && opencode run --title "<prefix>-<NN>-<slug>" --model <build-model> --auto "@selcy-implement <NN>"
-  ```
-  *(When building in parallel alongside wave siblings, isolate in `../wt-<NN>` on branch `feat/<NN>` per **[references/scheduling-and-waves.md](references/scheduling-and-waves.md)**.)*
-  **Immediately** record the printed `ses_<id>` via `kanban_comment(text="build session: ses_<id> — <prefix>-<NN>-<slug>")` and card metadata before waiting.
-- **B1b — Resume interrupted or bug-fix session:**
-  ```bash
-  cd "<project-dir>" && opencode run --session ses_<id> --auto "@selcy-implement <NN>"
-  ```
+Delegate **pointer-only** inside `../wt-<NN>` using the configured adapter ([references/delegation-backends.md](references/delegation-backends.md)):
+- **B1a — Create session (first run):** spawn worker with `--skill selcy-implement --args <NN> --title <prefix>-<NN>-<slug> --model <build-model>` (or equivalent native subagent / Orca worker prompt invoking `/selcy-implement <NN>` inside `../wt-<NN>`). Immediately persist `session_id` via `orch-state.py update "<project-dir>" --feature <NN> --status in_progress --session-id <id>`.
+- **B1b — Resume interrupted or bug-fix session:** resume the **same** `session_id` (`runner.py <runner> resume --session <id> --skill selcy-implement --args <NN>`).
 
-**Execution rules:** pass **only** the skill invocation and `<NN>` (never paraphrase the spec); pin `<project-dir>` via `cd`; call `kanban_heartbeat(note="delegated <NN> to opencode run, waiting")` at least hourly; wait synchronously until `opencode run` exits (never background and end the turn); and if a push fails on 403 while an engineer-approved push credential exists, use that credential rather than blocking.
+### B2. Evaluate Output & Contract-Bug Debug Loop
 
-### B2 & B2b. Read Result and Run the Bug-Fix Loop
+Check **both** exit code and output text (reject 0-exit CLI usage dumps):
+- **Owed decision** (written `context/` + spec are silent) → stop immediately and block (`B4`), forwarding the decision panel verbatim to the engineer.
+- **Contract-defined bug** (code disagrees with written spec/standards) → resume the **same** build session with `@selcy-debug` (**max 2 rounds**; 3rd failure blocks via `B4`).
+- **Clean build exit** → claim, not proof → proceed to `B3`.
 
-Check **both** exit code and output text:
-- **Exit 0, but stdout is CLI usage / `Unrecognized flag` / parse error:** delegation never ran. Fix the CLI invocation, re-probe once, and re-delegate — never treat a 0-exit usage dump as a completed build.
-- **Exit non-zero (or build halted):** test one question — **does the written contract (`context/` + spec) already define what correct behavior is?**
-  - **No (bundle is silent):** **Owed decision** → go straight to `B4` and block.
-  - **Yes (code disagrees with written spec/standard/schema):** **Bug** → resume the **same** build session on `@selcy-debug`, up to **2 fix rounds** per feature (3rd failure blocks via `B4`):
-    ```bash
-    cd "<project-dir>" && opencode run --session <build-session-id> --auto "@selcy-debug"
-    ```
-    After each round, re-run the failing check and report in chat: what broke, which contract defined correct, what changed, and what re-ran green.
-- **Exit 0 with builder completion report:** claim, not proof → proceed to `B3`.
+### B3. Merge Gate, Progressive Validation Packet & Milestone Review
 
-### B3. Independent Review, Risk-Triggered Test, and Six-Point Verification
-
-**Review & test cadence (M8 optimization):** in **milestone mode** (recommended default for multi-feature runs), merge each feature into `milestone/<slug>` with fast 0-token mechanical gates (`milestone-git.py merge-feature --defer-review`, which enforces clean tree, tracker `Completed`, `feat-<NN>` tag, zero forged `context/` diffs, and passing builder tests), then run **one** distinct-model 4-lens + standing DoD `@selcy-check review milestone <slug>` (scoped to production code + migrations first: `':!test/**' ':!context/**'`, stamping `Reviewer-Model:` so `verify-gate.py` rejects same-model self-reviews) and `security-scan.py` before `milestone-git.py finish`. Run a separate cold-context `@selcy-test` session only when **risk-triggered** (builder tests miss a `testing-standards.md` critical invariant, brownfield `/selcy-audit` or `/selcy-sdd change` touched legacy code, or the Tests lens requests extra regression coverage) — avoiding redundant cold-context test-only sessions that double token cost without increasing mutation kill rate. In **single-feature or trunk mode**, run `B3a` + `B3b` per feature with `--review-scope feature`.
-
-1. **B3a — Review (new session, `<review-model>` != `<build-model>`):** read `review:` and `test:` from `## Models` in `context/progress-tracker.md` (if blank, ask once and block — never fall back to `<build-model>` silently).
+1. **Per-feature fan-in merge (milestone mode, recommended default):** run 0-token mechanical gates (`verify-gate.py --mode post-build --review-scope defer` + feature tests) and merge into `milestone/<slug>`:
    ```bash
-   # Milestone mode (recommended default, once before milestone-git.py finish):
-   cd "<project-dir>" && opencode run --title "<prefix>-milestone-<slug>-review" --model <review-model> --auto "@selcy-check review milestone <slug>"
-
-   # Single-feature / trunk mode:
-   cd "<project-dir>" && opencode run --title "<prefix>-<NN>-<slug>-review" --model <review-model> --auto "@selcy-check review <NN>"
+   python3 <skill-dir>/scripts/milestone-git.py merge-feature \
+     --project-dir "<project-dir>" --milestone "<slug>" \
+     --feature "<NN>" --branch "feat/<NN>-<feat-slug>" --worktree "../wt-<NN>" --defer-review
    ```
-   *(For multi-feature parallel waves in trunk mode, run one wave-batched `<prefix>-w<N>-review` after wave builds + tests drain; see [references/scheduling-and-waves.md](references/scheduling-and-waves.md).)* Record the review session ID on the card.
-2. **B3b — Test (risk-triggered in milestone mode; new session on `<test-model>`):**
-   ```bash
-   cd "<project-dir>" && opencode run --title "<prefix>-<NN>-<slug>-test" --model <test-model> --auto "@selcy-test <NN>"
-   ```
-   *(In milestone mode, skip an unconditional cold `@selcy-test` pass when builder tests already pass `npm test` and cover all `testing-standards.md` critical invariants — let the Tests lens in `B3a` audit test quality and trigger `@selcy-test` only on uncovered critical invariants or brownfield changes.)* Record the test session ID on the card whenever run. Neither reviewer nor tester may edit implementation code.
-3. **B3c — Mechanical + Six-Source Judgment:** run:
-   ```bash
-   # Per-feature merge in milestone mode (0-token mechanical gate; DoD enforced at finish):
-   python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode post-build --feature <NN> --review-scope defer
+   Merge conflicts abort cleanly and block immediately (`B4`). After each wave merges, run `@selcy-sync` and update state (`orch-state.py update --feature <NN> --status done`).
+2. **Mandatory Progressive Validation Packet (after EVERY merged feature/wave):** per [references/delegation-backends.md](references/delegation-backends.md#3-mandatory-progressive-validation-packet-after-every-feature-or-wave), automatically deliver:
+   - Progress map + test/gate counts,
+   - Live preview URL verified with `scripts/orch-state.py probe-preview --url <url>`,
+   - Local dev login credentials (or explicit *"No login required yet"*),
+   - 2–4 plain-language *"What to look for and try"* steps with direct routes,
+   - For UI features: `check-design-artifact.py --feature <NN> --verify-live-css <ui-src-dir>` parity result + side-by-side Prototype vs Live desktop (`1360x900`) and mobile (`390x844`) PNGs.
+3. **Consolidated milestone gate (once before PR into `main`):**
+   - **Distinct-model 4-lens + standing DoD review (`review:` ≠ `build:`):** delegate fresh session `@selcy-check review milestone <slug>` (production code + migrations first, stamping `Reviewer-Model:`, checking live render vs `-ref.html` frames on UI features).
+   - **Risk-triggered `@selcy-test`:** delegate fresh session on `<test-model>` only when builder tests miss a `testing-standards.md` critical invariant, the Tests lens flags a gap, or brownfield code changed.
+   - **Deterministic security scan:** run `security-scan.py --write-check-md docs/CHECK.md`.
+   - **Open milestone PR & STOP:** run `scripts/milestone-git.py finish --project-dir "<project-dir>" --milestone "<slug>" --features <list> --base main --tag [--open-pr]`. Report the PR URL and stop for human merge; never auto-merge into `main`.
+4. **Optional Stage 6 (after human merges PR):** ask once whether the engineer wants `/selcy-deploy ci` (GitHub Actions + CODEOWNERS) and/or `/selcy-deploy` (deployment preflight + `docs/DEPLOY.md`).
 
-   # Milestone finish or per-feature trunk mode:
-   python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode post-build --feature <NN> --review-scope milestone --milestone <slug>
-   ```
-   Then verify all six sources agree:
-   1. Every item in the spec's `## Check When Done` is proven (if any item was merely claimed without proof, delegate `opencode run --title "<prefix>-<NN>-<slug>-verify" --model <review-model> --auto "@selcy-check verify <NN>"`).
-   2. Builder output addressed every item.
-   3. `context/.reviews/milestone-<slug>.md` (or `<NN>*.md` in per-feature mode) has zero `blocks close` findings (also scan prior `.reviews/` for recurring finding classes across 2+ features/milestones; report recurring patterns and name `@selcy-grill` without editing `context/`).
-   4. `@selcy-test` suite is green.
-   5. `verify-gate.py` confirmed feature `<NN>` is under `## Completed` in `context/progress-tracker.md`, working tree is clean, commit/tag exist, and no `context/` contract was forged.
-   6. When `-ref.html` exists, `docs/CHECK.md` carries the design compliance note (documented deviations go into completion metadata; a missing note blocks via `B4`).
+### B4. Block, Record Reason, and Route to Engineer
 
-   **All green → close as a guided tour:** call `kanban_complete(summary=..., metadata=...)` **and** reply on the incoming chat gateway with: (1) preview URL + dev login credentials, (2) routes touched, (3) one *"what you should see"* sentence grounded in `Check When Done`, (4) session IDs + whether proof was browser-verified (`@selcy-check verify` screenshots) or a desk check, and (5) any conservative session-cleanup candidates ([references/design-and-scouts.md](references/design-and-scouts.md#session-hygiene-and-cleanup)). Report **current state**, never duration/ETA estimates.
+When an owed decision surfaces, a merge conflicts, 2 debug rounds fail, or any mechanical gate fails:
+1. Record the block via `scripts/orch-state.py update "<project-dir>" --feature <NN> --status blocked --block-reason "<reason>"` (plus `kanban_block` in Hermes mode).
+2. Report verbatim to the engineer: feature `<NN>`, block kind (`owed decision`, `failed`, `gate mismatch`, `review/test failure`), exact question or error, session ID, and the resolving skill (`/selcy-grill` + `/selcy-sync`, `/selcy-design <NN>`, `/selcy-debug`, or `/selcy-sdd specs <NN>`).
 
-### B4. Block, Name the Resolving Skill, and Notify
-
-When an owed decision surfaces, 2 bug-fix rounds fail, or `B3c` fails, call `kanban_block(reason="...")` **and** send the full block report to the engineer's chat gateway verbatim:
-
-| Block Kind | Trigger | Skill Named to Resolve It |
-| --- | --- | --- |
-| **Owed decision** | Builder hit an ungrounded value or unapproved `opencode run` design prototype | `@selcy-grill` then `@selcy-sync` (never answer in chat alone) |
-| **Failed** | Build or environment errored past bug-fix cap | `@selcy-debug` in build session (or `@selcy-grill` if contract gap) |
-| **Gate mismatch** | Unaddressed `Check When Done` item, missing `design/NN-*.md` prototype, missing `docs/CHECK.md`, hallucinated commit, or forged `context/` diff | `@selcy-design <NN>` (missing prototype) or `@selcy-sdd specs <NN>` |
-| **Review or test failure** | Unresolved `blocks close` review finding or red test after 2 fix rounds | `@selcy-debug` / `@selcy-implement` in build session (or `@selcy-grill` + `@selcy-sync` if standard is wrong) |
-
-Include the feature number, block kind, verbatim question/error, relevant session IDs, and exact resume command (`hermes kanban unblock <card-id>`).
-
-**Stop the entire run** (not just one card) if `context/progress-tracker.md` is missing/unreadable, `Current Goal` points to a non-existent spec, or 3 consecutive cards fail at delegation before producing output.
-
-## Scheduling
-
-Features and atomic issues (`04a-*`, `04b-*`, `04c-*`) form a DAG scheduled in waves with git worktree fan-out (`../wt-<NN>`) and `--no-ff` fan-in merges. Compute overlap-safe parallel waves mechanically before spawning workers with `python3 <skill-dir>/scripts/wave-plan.py "<project-dir>" --pending-only --concurrency 2`, then read **[references/scheduling-and-waves.md](references/scheduling-and-waves.md)** for parallel worktree/subagent waves and **[references/milestone-workflow.md](references/milestone-workflow.md)** (`scripts/milestone-git.py`) for milestone branches (`milestone/<slug>`) stopping at one human-reviewed PR into `main`.
+Stop the entire run if `context/progress-tracker.md` is missing/unreadable or 3 consecutive delegations fail before producing output.
 
 ## Common Rationalizations
 
 | Excuse | Reality |
 | --- | --- |
-| "In hybrid mode I'll just pass a detailed spec summary prompt to `opencode run` instead of `@selcy-implement <NN>`." | A hand-written prompt bypasses `@selcy-implement`'s mechanical input-coverage gate, letting the builder invent money or auth rules unattended. Always invoke the real skill. |
-| "The build crashed, so I'll start a fresh `--title feat-04-r2` session to be clean." | Forking sibling build sessions throws away context and fractures the audit trail. Always `--session <id>` resume the single build session per feature. |
-| "The builder's option (a) is marked `(recommended)`, so I'll approve it to keep the overnight run moving." | Picking a recommended option on an owed decision authors contract without the engineer. Block and forward the panel verbatim. |
-| "`review:` model isn't set yet, so I'll review with the build model for now." | Same-model review shares the builder's blind spots. Block and ask the engineer to populate `## Models`. |
-| "This small bug requires editing `context/feature-specs/04-*.md` to match what the code actually does." | `context/` files are contracts; editing them to match code is contract forgery. Only small non-app infra/test/doc scaffolding outside `context/` may ever be repaired inline (and must be disclosed in chat). |
+| "I'll skip `/selcy-design` or start coding `00` while UI prototypes wait so we move faster." | Under `design cadence: upfront-all`, `verify-gate.py` blocks all implementation until every UI prototype is generated and approved (`orch-state.py approve-design`). Silence is never approval. |
+| "I'll summarize the spec in a prompt instead of delegating `/selcy-implement <NN>`." | Paraphrasing strips `/selcy-implement`'s mechanical input-coverage gate and lets builders invent rules unattended. Always delegate pointer-only. |
+| "I'll review with the build model because switching models takes an extra step." | Same-model review shares the builder's blind spots and fails `verify-gate.py`'s `Reviewer-Model` gate. |
+| "The feature merged cleanly; I'll just say 'feature 01 done' without probing the preview server." | Engineers cannot validate progress from a blind line. Always probe the preview URL and send the full Progressive Validation Packet. |
+| "The milestone PR is green, so I'll merge it into `main` and deploy automatically." | Merging to `main` and deploying to production are irreversible human boundaries. Always stop at the PR and ask before `/selcy-deploy`. |
 
 ## Red Flags
 
-- Spawning any `opencode run` without `--title` (or resuming via `--title` instead of `--session`).
-- Spawning `@selcy-implement` on a `## Design Reference` spec before `verify-gate.py --mode pre-build` passes.
-- Giving the engineer a time/ETA estimate instead of reporting verifiable build state.
-- Closing a card silently on the board without replying on the chat channel, or trusting builder exit `0` without running `verify-gate.py --mode post-build`.
-- Auto-merging a milestone integration branch (`milestone/<slug>`) into `main` without human PR review.
-- Deleting any `opencode` session without explicit engineer approval.
+- Delegating `/selcy-implement` before `verify-gate.py --mode pre-build` passes or before engineer design approval is recorded.
+- Reporting a preview URL without running `scripts/orch-state.py probe-preview`, or omitting dev login credentials and plain-language check steps.
+- Assuming Hermes Kanban is present when `orch-state.py detect` reports `hermes_kanban_active: false`.
+- Forking sibling `-r2` build sessions instead of resuming the single recorded `session_id`.
+- Editing `context/` contracts to match buggy code instead of blocking on an owed decision.
 
 ## Verification
 
-Before calling `kanban_complete` on feature `<NN>` (or closing a milestone):
+Before closing any feature, wave, or milestone:
 
-- [ ] `verify-gate.py "<project-dir>" --mode post-build --feature <NN>` exits `0` (`--review-scope defer` allowed for intermediate milestone merges only; `milestone-git.py finish` enforces `--review-scope milestone` with every `## Definition of Done` item answered before the PR opens).
-- [ ] Single build session ID, distinct-model review session ID (per-milestone or per-feature), and distinct-model test session ID are all recorded on the card.
-- [ ] `context/.reviews/milestone-<slug>.md` (or `<NN>*.md`) shows zero `blocks close` items and `@selcy-test` exited green.
-- [ ] Completion reply sent on the active chat gateway with preview URL, dev credentials, touched routes, *"what you should see"* check, and proof depth.
+- [ ] `scripts/orch-state.py detect` and `init` established host, delegation backend, and `design cadence`.
+- [ ] `scripts/verify-gate.py --mode pre-build` and `--mode post-build` exited `0` (with `--review-scope milestone` enforced at `milestone-git.py finish`).
+- [ ] Every UI feature passed `check-design-artifact.py` (pre-build) and `--verify-live-css` token parity + side-by-side Prototype vs Live screenshots (post-build).
+- [ ] Progressive Validation Packet delivered after each merged feature/wave with probed preview URL, dev credentials, and plain-language verification steps.
+- [ ] Distinct-model review (`Reviewer-Model != build:`), `0` unresolved `blocks-close` findings, and answered `## Definition of Done` verified before PR creation; `main` was never auto-merged.
 
 ## Portability
 
-Runs on any Agent Skills client across Linux, macOS, and Windows with a supported runner (`opencode`, `claude`, `agy`, `codex`, or `gemini`), Python 3, and `git` (or acknowledged `--no-git` degraded mode). Kanban autopilot uses Hermes (`hermes tools enable kanban`); clients without kanban run the identical delegation and `verify-gate.py` contract in Hybrid mode ([references/scheduling-and-waves.md](references/scheduling-and-waves.md)).
+Runs identically on any Agent Skills client (Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code, or Hermes) across Linux, macOS, and Windows with Python 3 and `git` (or explicitly acknowledged `--no-git` degraded mode). Default state lives in `context/.orchestrator-state.json` via `scripts/orch-state.py`; Hermes Kanban is an optional adapter ([references/hermes-kanban-backend.md](references/hermes-kanban-backend.md)).

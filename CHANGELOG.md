@@ -4,6 +4,18 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-18
+
+### Added
+- **Universal orchestration state, host auto-detection & preview prober (`selcy-orchestrator/scripts/orch-state.py`):** zero-dependency Python CLI managing `context/.orchestrator-state.json` (`detect`, `init`, `status`, `update`, `approve-design`, `probe-preview`) so `selcy-orchestrator` and `selcy-orchestrator-ops` run identically across **every AI coding agent** (Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code, and Hermes) without requiring Hermes Kanban.
+- **Universal delegation & Progressive Validation Packet (`selcy-orchestrator/references/delegation-backends.md`, `references/hermes-kanban-backend.md`):** separated Hermes Kanban into an optional background adapter while documenting native host subagents, CLI runners (`runner.py`), and control-plane harnesses (Orca workers, T3 Code threads) plus a mandatory post-feature **Progressive Validation Packet** (HTTP-probed preview URL, local dev login credentials, 2–4 plain-language verification steps, and Prototype-vs-Live visual evidence).
+- **Mechanical `design cadence: upfront-all | per-feature` & approval enforcement (`verify-gate.py`, `selcy-sdd/interview-guide.md`, `templates/ui-context.md`):** locks whether UI prototypes are generated and approved all upfront (`/selcy-design full`) or per feature; `verify-gate.py --mode pre-build` now mechanically blocks implementation whenever `upfront-all` has incomplete/unapproved UI prototypes or a feature lacks recorded engineer approval (`orch-state.py approve-design`), while exempting `context/.orchestrator-state.json` from post-build contract-forgery checks.
+- **Live CSS token-parity & live screenshot gates (`selcy-design/scripts/check-design-artifact.py`):** added `--verify-live-css <path>` (checks implemented CSS/HTML/component files against ratified prototype hex tokens and rejects unratified default indigo/violet/purple slop) and `--check-live-screenshots` (verifies `design/<NN>-*live*.png` alongside prototype captures).
+- **v2.4.0 unit test suites (`tools/test_scripts.py`):** added 3 new test suites covering `orch-state.py` (including live HTTP `probe-preview`), `verify-gate.py` `upfront-all` + `design_approved` + state-file exemption, and `check-design-artifact.py --verify-live-css` / `--check-live-screenshots` (`31/31` tests passing).
+
+### Changed
+- **End-to-end single-entry `selcy-orchestrator` & universal `selcy-orchestrator-ops` (`SKILL.md`, `phase-a-bootstrap.md`, `design-and-scouts.md`, `scheduling-and-waves.md`, `milestone-workflow.md`, `README.md`, `docs/orchestrator-runbook.md`):** unified the orchestrator lifecycle from optional `/selcy-brainstorm` (PRD) and `/selcy-sdd` through UI design approval, delegated parallel waves, distinct-model milestone review, human-gated PR into `main`, and optional `/selcy-deploy`, clearly separating human-gated direct stages from isolated delegated workers.
+
 ## [2.3.0] - 2026-12-18
 
 ### Added

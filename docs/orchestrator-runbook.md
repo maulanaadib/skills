@@ -1,8 +1,23 @@
 # Runbook: the selcy-orchestrator automation
 
-How to go from an empty folder to a built product, unattended, with Hermes as the orchestrator and opencode as the builder.
+How to run SELCy end to end — from optional brainstorm and SDD through UI prototyping, delegated parallel implementation, distinct-model review, milestone PR, and optional deploy — on **any AI coding agent** (Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code, or Hermes).
 
-## What this is
+## Universal Quickstart (No Hermes Required — Default for All AI Agents)
+
+1. Install the skills once (`npx skills@latest add selcy-ai/skills`).
+2. Invoke `/selcy-orchestrator` (or `@selcy-orchestrator`) inside your project directory on Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, or T3 Code.
+3. The orchestrator runs `scripts/orch-state.py detect "<project-dir>"` to detect your host, available CLI runners, Impeccable / Open Design tools, and current pipeline stage, then initializes portable state in `context/.orchestrator-state.json`.
+4. Interactive stages (`/selcy-brainstorm`, `/selcy-sdd` including `design cadence: upfront-all | per-feature`, prototype approval via `orch-state.py approve-design`, PR merge to `main`, and optional `/selcy-deploy`) run directly with you. Code implementation, debugging, and distinct-model review delegate automatically to isolated worktrees (`../wt-<NN>`) via native subagents, Orca workers, or `scripts/runner.py`.
+5. After every merged feature or wave, you automatically receive a **Progressive Validation Packet** (HTTP-probed preview URL, local dev login credentials, 2–4 plain-language steps to try, and Prototype-vs-Live screenshots + `--verify-live-css` token parity for UI features).
+6. If a run stalls, open a fresh chat and invoke `/selcy-orchestrator-ops` (human-invoked read-only recovery layer inspecting `orch-state.py status` and git).
+
+---
+
+## Optional Backend: Hermes Kanban Unattended Autopilot
+
+Use the Hermes setup below **only** if you want background 60-second dispatcher ticks driven by Hermes Kanban (`~/.hermes/kanban.db`). On every other AI agent, skip straight past this section.
+
+## What this is (Hermes Autopilot)
 
 ```text
 you  ──@selcy-sdd──▶  context/ bundle  ──you approve──▶  @selcy-orchestrator (once)

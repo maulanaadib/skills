@@ -510,6 +510,109 @@ def scan_html_artifact(
     }
 
 
+LIVE_SCAN_EXTS = {".css", ".scss", ".html", ".htm", ".jsx", ".tsx", ".vue", ".svelte", ".astro"}
+LIVE_SCAN_SKIP_DIRS = {"node_modules", ".git", "dist", "build", ".next", "coverage", "design"}
+
+
+def collect_live_ui_files(project_dir: pathlib.Path, targets: list[str]) -> list[pathlib.Path]:
+    files: list[pathlib.Path] = []
+    for raw_t in targets:
+        p = pathlib.Path(raw_t)
+        if not p.is_absolute():
+            p = project_dir / p
+        if p.is_file():
+            files.append(p)
+        elif p.is_dir():
+            for root, dirnames, filenames in os.walk(p):
+                dirnames[:] = [d for d in dirnames if d not in LIVE_SCAN_SKIP_DIRS]
+                for fn in sorted(filenames):
+                    fp = pathlib.Path(root) / fn
+                    if fp.suffix.lower() in LIVE_SCAN_EXTS:
+                        files.append(fp)
+    return sorted(set(files))
+
+
+def audit_live_token_parity(
+    project_dir: pathlib.Path,
+    targets: list[str],
+    *,
+    ratified_hexes: set[str],
+    prototype_hexes: set[str],
+    ui_context_lower: str,
+) -> tuple[dict, list[dict]]:
+    """Verify implemented UI CSS/markup matches ratified prototype tokens and stays free of unratified slop."""
+    live_files = collect_live_ui_files(project_dir, targets)
+    violations: list[dict] = []
+    if not live_files:
+        violations.append(
+            {
+                "rule": "live_token_parity",
+                "file": ", ".join(targets),
+                "detail": "No live CSS/HTML/component files found under --verify-live-css target(s)",
+            }
+        )
+        return {
+            "files_scanned": 0,
+            "expected_tokens": [],
+            "matched_tokens": [],
+            "missing_tokens": [],
+            "ratio": 0.0,
+            "unratified_slop": [],
+        }, violations
+
+    live_hexes: set[str] = set()
+    slop_hits: set[str] = set()
+    for fp in live_files:
+        text = fp.read_text(encoding="utf-8", errors="replace")
+        low = text.lower()
+        live_hexes.update(h.lower() for h in HEX_COLOR_RE.findall(text))
+        for h in AI_DEFAULT_PURPLE_HEXES:
+            if h in low and h not in ratified_hexes:
+                slop_hits.add(h)
+        for m in AI_DEFAULT_PURPLE_CLASS_RE.finditer(text):
+            cls = m.group(0).lower()
+            hue = cls.split("-")[1]
+            if hue not in ui_context_lower:
+                slop_hits.add(cls)
+
+    # Expected tokens = ratified hexes used in the prototype (or ratified hexes / prototype hexes as fallback)
+    expected = sorted(ratified_hexes & prototype_hexes)
+    if not expected:
+        expected = sorted(ratified_hexes) if ratified_hexes else sorted(prototype_hexes)
+    matched = sorted(set(expected) & live_hexes)
+    missing = sorted(set(expected) - live_hexes)
+    ratio = (len(matched) / len(expected)) if expected else 1.0
+
+    if expected and (len(matched) == 0 or ratio < 0.5):
+        violations.append(
+            {
+                "rule": "live_token_parity",
+                "file": ", ".join(targets),
+                "detail": (
+                    f"Live UI matched only {len(matched)}/{len(expected)} ratified prototype hex token(s) "
+                    f"(missing: {', '.join(missing[:8])})"
+                ),
+            }
+        )
+    if slop_hits:
+        violations.append(
+            {
+                "rule": "live_unratified_purple",
+                "file": ", ".join(targets),
+                "detail": f"Live UI introduced unratified default indigo/violet/purple palette: {', '.join(sorted(slop_hits)[:8])}",
+            }
+        )
+
+    return {
+        "files_scanned": len(live_files),
+        "expected_tokens": expected,
+        "matched_tokens": matched,
+        "missing_tokens": missing,
+        "ratio": round(ratio, 3),
+        "unratified_slop": sorted(slop_hits),
+    }, violations
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("project_dir", help="Path to the SELCy project root")
@@ -536,6 +639,17 @@ def main() -> int:
         "--strict-impeccable",
         action="store_true",
         help="Fail (instead of warn) on primary findings reported by `impeccable detect --json`",
+    )
+    parser.add_argument(
+        "--verify-live-css",
+        action="append",
+        default=[],
+        help="Post-build check: file or directory (e.g. public/ or src/) verified for token parity against the prototype",
+    )
+    parser.add_argument(
+        "--check-live-screenshots",
+        action="store_true",
+        help="Post-build check: require live app capture PNG(s) matching design/<NN>-*live*.png alongside prototype screenshots",
     )
     args = parser.parse_args()
 
@@ -707,6 +821,32 @@ def main() -> int:
                 f"Missing PNG screenshot(s) matching design/{nn}-*.png (capture via link-design-artifact.py or disclose 'screenshots skipped' if no headless Chromium)"
             )
 
+    # 7. Optional post-build live token parity & side-by-side live screenshot checks
+    live_token_parity: dict | None = None
+    if args.verify_live_css:
+        proto_hexes: set[str] = set()
+        for hp in html_paths:
+            if hp.is_file():
+                proto_hexes.update(
+                    h.lower() for h in HEX_COLOR_RE.findall(hp.read_text(encoding="utf-8", errors="replace"))
+                )
+        live_token_parity, live_viols = audit_live_token_parity(
+            project_dir,
+            args.verify_live_css,
+            ratified_hexes=ratified_hexes,
+            prototype_hexes=proto_hexes,
+            ui_context_lower=ui_ctx_lower,
+        )
+        violations.extend(live_viols)
+
+    live_pngs: list[pathlib.Path] = []
+    if args.check_live_screenshots:
+        live_pngs = sorted(design_dir.glob(f"{nn}-*live*.png")) if design_dir.is_dir() else []
+        if not live_pngs:
+            errors.append(
+                f"Missing live app screenshot(s) matching design/{nn}-*live*.png for side-by-side Prototype-vs-Live verification"
+            )
+
     for v in violations:
         errors.append(f"[{v['rule']}] {pathlib.Path(v['file']).name}: {v['detail']}")
 
@@ -718,6 +858,8 @@ def main() -> int:
         "backend": backend,
         "impeccable_cli": impeccable_cli,
         "png_count": len(pngs),
+        "live_png_count": len(live_pngs),
+        "live_token_parity": live_token_parity,
         "errors": errors,
         "warnings": warnings,
         "violations": violations,

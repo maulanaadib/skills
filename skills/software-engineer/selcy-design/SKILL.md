@@ -23,7 +23,7 @@ The visual-contract half of a UI feature. `/selcy-sdd` writes the spec; this ski
 ## Inputs
 
 1. `context/feature-specs/NN-<name>.md` — `## Design Reference` names required screens, breakpoints (`1360` desktop, `390` mobile, `820` tablet when requested), and candidate components.
-2. `context/ui-context.md` — colors, typography, radius, component conventions, `design backend:`, and `open-design project id:`.
+2. `context/ui-context.md` — colors, typography, radius, component conventions, `design backend:`, `design cadence:` (`upfront-all` or `per-feature`), and `open-design project id:`.
 3. The project's single Open Design project (`projectId`), appended to across features and never replaced per screen.
 4. Prior `design/00-kickoff.md` and `design/NN-*.md` notes for cross-feature consistency.
 

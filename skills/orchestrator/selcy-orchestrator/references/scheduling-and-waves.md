@@ -4,10 +4,10 @@ The feature list is a **DAG**, not a FIFO queue. Independent features build conc
 
 ## Execution Modes (Same Delegation Contract)
 
-- **Kanban mode (autopilot):** cards carry `parents` from `## Depends-On`; the gateway dispatcher promotes cards when all parents complete, and the orchestrator releases up to the concurrency limit into `ready` per wave.
-- **Hybrid mode (single chat, no kanban toolset):** Phase A maintains the wave list in chat and `context/progress-tracker.md`, and Phase B spawns up to `N` concurrent `opencode run` delegations per wave, waits for drain, merges at fan-in, and advances.
+- **Universal JSON mode (default on all AI agents — Claude Code, OpenCode, Antigravity, Codex, Gemini CLI, Orca, T3 Code):** `../scripts/orch-state.py` persists wave/feature status and session IDs in `context/.orchestrator-state.json`. The active host agent spawns up to `N` concurrent isolated workers per wave (via native subagents, Orca workers, or `../scripts/runner.py`), waits for drain, merges at fan-in, emits the Progressive Validation Packet, and advances. See [delegation-backends.md](delegation-backends.md).
+- **Hermes Kanban mode (optional autopilot adapter):** when running inside Hermes with `kanban` enabled, cards carry `parents` from `## Depends-On` and the 60-second gateway dispatcher promotes ready cards automatically. See [hermes-kanban-backend.md](hermes-kanban-backend.md).
 
-**Invariant across both modes:** every build, review, and test stage is still an external `opencode run` invoking `@selcy-implement <NN>`, `@selcy-check review <NN>`, or `@selcy-test <NN>` (or `/` prefix). Never replace a skill delegation with a hand-written spec summary in hybrid mode — doing so strips `@selcy-implement`'s mechanical input-coverage gate, and running review inside the orchestrator's own chat shares the orchestrator's blind spots.
+**Invariant across all modes:** every build, review, and test stage runs in an isolated worker invoking `@selcy-implement <NN>`, `@selcy-check review <NN>`, or `@selcy-test <NN>` (or `/` / `$` prefix). Never replace a skill delegation with a hand-written spec summary — doing so strips `@selcy-implement`'s mechanical input-coverage gate, and running review inside the builder's own context shares the builder's blind spots.
 
 ## DAG Edges, Atomic Issues, and Mechanical Overlap Serialization
 

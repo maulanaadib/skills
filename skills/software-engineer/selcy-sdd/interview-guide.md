@@ -190,6 +190,7 @@ This gate is what makes the skill usable on a project where the design is alread
 - **Typography.** Font family or families (UI and mono), and how they load.
 - **Component foundation.** A component library (shadcn/ui, or other) versus hand rolled. Radius scale and spacing scale.
 - **Design references.** Any app, screenshot, or repo the engineer wants the UI to feel like. Optional but high value; it removes a whole class of later questions. If the engineer names one, record it as a file path (for example `design.md` at the project root) so `ui-context.md` can point at it and later builders can find it. A reference with no path is a preference that dies with the chat that heard it.
+- **Design cadence (when any screen needs a prototype).** Ask explicitly whether the engineer wants **`upfront-all`** (generate and approve **every** UI prototype via `/selcy-design full` before implementing any code) or **`per-feature`** (`(recommended when the data model may evolve)` — generate and approve each UI feature's prototype right before building that feature). Record `design cadence: upfront-all` or `design cadence: per-feature` in `context/ui-context.md` so `verify-gate.py --mode pre-build` enforces it mechanically.
 
 If the engineer has no opinion, recommend a complete, coherent default and say it is a default they can replace. A decided default beats an unresolved one.
 

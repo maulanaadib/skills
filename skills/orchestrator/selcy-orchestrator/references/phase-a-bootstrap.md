@@ -1,75 +1,79 @@
-# Phase A: Bootstrap the Board
+# Phase A: Bootstrap Orchestration
 
-Run Phase A **once per project**, in your chat, after the `context/` bundle is approved. It creates the kanban cards, records project-level orchestration settings, starts the LAN preview server, and exits so the 60-second gateway dispatcher takes over.
+Run Phase A **once per project**, interactively, after the `context/` bundle is approved. It initializes `context/.orchestrator-state.json` (plus optional Hermes Kanban cards when running under Hermes autopilot), records project-level orchestration settings (including `design cadence: upfront-all | per-feature`), starts and probes the LAN preview server, and hands off cleanly to Stage 2 (Design) / Phase B (Waves).
 
-## A0. Confirm the Gate State
+## A0. Confirm Host, Detection, and Gate State
 
-1. **No `context/` bundle yet:**
+1. **Run automatic host & pipeline detection first:**
+   ```bash
+   python3 <skill-dir>/scripts/orch-state.py detect "<project-dir>"
+   ```
+   Report the detected host (`universal`, `orca`, `t3code`, or `hermes`), state backend (`universal-json` vs optional `hermes-kanban`), installed CLI runners (`opencode`, `claude`, `agy`, `codex`, `gemini`), design tools (`impeccable`), and `pipeline.stage` concisely to the engineer.
+2. **No `context/` bundle yet:**
+   - If `docs/prd.md` is also absent and the idea is still vague, offer **Stage 0 (`/selcy-brainstorm`)** first so the engineer settles problem, audience, and MVP non-goals before SDD.
    - If the engineer has not chosen a bootstrap tier, ask once in plain text as a neutral panel — **full (`/selcy-sdd`) or lite (`/selcy-sdd lite`)?** Offer no pre-marked recommendation and do not infer `lite` from apparent project size; only the engineer decides how deep the interview should be.
-   - **Single gated `@selcy-sdd` exception:** when `context/` is absent or empty at Phase A0 on a **greenfield** repo, run `@selcy-sdd` (or `@selcy-sdd lite` if chosen) **once** in `<project-dir>`. Act strictly as a verbatim **relay, never the answerer**: forward every interview panel to the engineer word for word, wait for their answers, feed them back, and let `@selcy-sdd` write `AGENTS.md` and `context/`. The moment `context/progress-tracker.md` exists with a Current Goal, this gate closes permanently for the project. Never run `@selcy-audit` or `@selcy-sdd change` automatically — name them if needed.
+   - **Direct interactive bootstrap:** on a greenfield repo run `/selcy-sdd` (or `/selcy-sdd lite`) interactively with the engineer as a strict verbatim relay/interviewer — never answer interview decisions on the engineer's behalf.
    - **Brownfield entry rule (when naming a brownfield bootstrap to the engineer):**
-     - **Scoped change on an existing tested codebase (`<= 5` change requests, clear blast radius):** name **`/selcy-sdd change`** directly (blast-radius mode: `progress-tracker.md` + atomic `context/feature-specs/<NN>-change-*.md`). Do **not** run full `/selcy-audit` first — pre-auditing an already-tested codebase for a few localized changes burns heavy bootstrap tokens with no safety gain over blast-radius specs.
-     - **Unfamiliar or multi-milestone brownfield repo (`> 5` features, missing tests, or no standing standards yet):** name **`/selcy-audit`** first so enduring standards files (`code-standards.md`, `testing-standards.md`, `security-standards.md`) amortize across the roadmap.
-2. **Run mechanical bootstrap verification:**
+     - **Scoped change on an existing tested codebase (`<= 5` change requests, clear blast radius):** run **`/selcy-sdd change`** directly (blast-radius mode: `progress-tracker.md` + atomic `context/feature-specs/<NN>-change-*.md`). Do **not** run full `/selcy-audit` first — pre-auditing an already-tested codebase for a few localized changes burns heavy bootstrap tokens with no safety gain over blast-radius specs.
+     - **Unfamiliar or multi-milestone brownfield repo (`> 5` features, missing tests, or no standing standards yet):** run **`/selcy-audit`** first so enduring standards files (`code-standards.md`, `testing-standards.md`, `security-standards.md`) amortize across the roadmap.
+3. **Run mechanical bootstrap verification:**
 
    ```bash
    python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode bootstrap
    ```
 
    Stop on exit non-zero (unless `--no-git` applies after explicit engineer acknowledgement of degraded no-git mode).
-3. **Inspect `context/progress-tracker.md`:**
+4. **Inspect `context/progress-tracker.md`:**
    - **Current Phase** says build complete → stop and report.
    - **Current Goal** missing or names no file in `context/feature-specs/` → stop and report the bundle gap.
-   - **Completed** → skip; never create cards for completed features.
-   - **In Progress** → create/keep its card so Phase B resumes rather than starting over.
+   - **Completed** → skip; never schedule completed features.
+   - **In Progress** → keep active so Phase B resumes rather than starting over.
    - Change specs from `@selcy-sdd change` are scheduled identically to feature specs.
 
-## A1. Create One Card per Remaining Feature
+## A1. Initialize Universal State (and Optional Hermes Kanban Cards)
 
-For each uncompleted feature spec `context/feature-specs/<NN-name>.md`:
+1. **Compute the overlap-safe DAG & initialize `context/.orchestrator-state.json`:**
+   ```bash
+   python3 <skill-dir>/scripts/wave-plan.py "<project-dir>" --pending-only --concurrency 2 --milestone <slug>
+   python3 <skill-dir>/scripts/orch-state.py init "<project-dir>" \
+     --host <detected-host> --delegation <native-subagent|cli-runner|orca-worker|auto> \
+     --runner <runner> --design-cadence <upfront-all|per-feature> --milestone <slug> --concurrency <N>
+   ```
+   Initialize the milestone integration branch once:
+   ```bash
+   python3 <skill-dir>/scripts/milestone-git.py start --project-dir "<project-dir>" --milestone <slug> --base main
+   ```
+2. **Optional Hermes Kanban adapter:** only if `orch-state.py detect` reported `hermes_kanban_active: true`, also create one card per uncompleted feature spec (`Build <NN>: <feature name>`) following [hermes-kanban-backend.md](hermes-kanban-backend.md). Never reference or call `kanban_*` tools on non-Hermes agents.
 
-```text
-kanban_create(
-    title="Build <NN>: <feature name>",
-    assignee="selcy-orchestrator",
-    body="Build the feature in context/feature-specs/<NN-name>.md. "
-         "Update context/progress-tracker.md as needed, then implement "
-         "exactly as specified. The spec's ## Check When Done is the contract.",
-    parents=[<card id of each feature listed in ## Depends-On>],  # omit for Depends-On: none
-)
-```
+### One-Time Project Prompts (Record Durably in `context/progress-tracker.md` + `context/.orchestrator-state.json`)
 
-### Card Creation Rules
-
-- **Idempotency first:** call `kanban_list(status="todo")` (and `ready`/`blocked`) before creating cards; skip any feature that already has a card.
-- **One feature per card, zero-padded two-digit `NN` join key:** `Build 04: ...`, never `Build 4: ...`. Card titles, `opencode run --title`, `feat-<NN>` git tags, review/test sessions, and `session-cost.py` all join on two-digit `NN`. After creation, run `kanban_list` to verify zero-padded numbering matches `context/feature-specs/` filenames.
-- **Parents equal DAG edges only:** wire `parents` strictly from the spec's `## Depends-On` plus any overlap edge recorded by `@selcy-sdd` (see [scheduling-and-waves.md](scheduling-and-waves.md)). Never chain cards sequentially when `Depends-On: none` allows parallelism; the dispatcher promotes a card to `ready` only when **all** of its parents reach `done`.
-- **Pointer body only:** never paraphrase or summarize the spec in the card body.
-- **Design precedes builder:** any card whose spec carries `## Design Reference` runs `@selcy-design` before `@selcy-implement` unless `design/NN-*.md` and the tracker's `## Design` line already exist (see [design-and-scouts.md](design-and-scouts.md#design-runner-and-handoff-gates)).
-
-### One-Time Project Prompts (Record Durably in `context/progress-tracker.md` + First Card)
-
-1. **Session & skill prefixes:** derive the project session prefix once from the project directory basename (e.g. `inventory`, `weather-dashboard`) and detect or ask the build harness skill prefix (`@` vs `/`). Write both to `context/progress-tracker.md` and the first card's comment/metadata.
-2. **Concurrency limit (ask once; default `2` if unanswered):**
+1. **Session & skill prefixes + delegation adapter:** derive the project session prefix once from the project directory basename (e.g. `inventory`, `weather-dashboard`), confirm the delegation adapter (`native-subagent`, `cli-runner`, or `orca-worker`), and record the build harness skill prefix (`@`, `/`, or `$`) when using a CLI runner.
+2. **Design cadence (when any spec carries `## Design Reference` and `design cadence:` is not yet in `context/ui-context.md`):**
+   > UI prototype cadence — when should `/selcy-design` generate and send mockups for your approval?
+   > a. **`upfront-all`** — generate ALL UI prototypes upfront (`/selcy-design full`) and wait for your approval before implementing ANY code
+   > b. **`per-feature`** — `(recommended for evolving data models)` generate and approve each UI feature's prototype right before building that feature
+   Record `design cadence: <upfront-all|per-feature>` in `context/ui-context.md` and pass `--design-cadence` to `orch-state.py init`. `verify-gate.py --mode pre-build` enforces this choice mechanically.
+3. **Concurrency limit (ask once; default `2` if unanswered):**
    > Parallel mode — how many feature builds may run concurrently per wave? (default: 2)
    > a. `1` — serial, one build at a time (safest, slowest wall-clock)
    > b. `2` — `(recommended)` two concurrent builds in isolated git worktrees
    > c. `3` — three concurrent builds (watch provider rate limits above this)
    > d. All ready features in the wave (uncapped — project accepts rate-limit risk)
-3. **Role models (`## Models` in `context/progress-tracker.md`):** ask the engineer once which models to use for **`build:`**, **`review:`** (must differ from `build:`), and **`test:`** (plus optional `build fallback:`). Leave any unanswered slot blank rather than guessing a harness default; Phase B blocks until the required role model is named.
+4. **Role models (`## Models` in `context/progress-tracker.md`):** ask the engineer once which models to use for **`build:`**, **`review:`** (must differ from `build:`), and **`test:`** (plus optional `build fallback:`). Leave any unanswered slot blank rather than guessing a harness default; Phase B blocks until the required role model is named.
 
 ### Start the LAN Preview Server & Report Dev Seed Credentials
 
-1. **Pick a fixed free port > 3000:** inspect listening ports (`ss -tlnp` or cross-platform equivalent), pick the lowest free port above `3000`, and record it permanently for this project in `context/progress-tracker.md` and the first card (never move ports silently across ticks).
-2. **Launch the project's dev server in the background** on `0.0.0.0:<port>` (from the merged `main` tree, logging to `<project-dir>/dev-server.log`), resolve the host's LAN IP, and probe `http://<lan-ip>:<port>` with `curl`. If it fails to answer, report the startup error and tail of `dev-server.log` rather than claiming it is running.
+1. **Pick a fixed free port > 3000:** pick the lowest free port above `3000` and record it permanently in `context/progress-tracker.md` and `context/.orchestrator-state.json` (`--preview-url`) — never move ports silently across runs.
+2. **Launch and probe:** start the project's dev server on `0.0.0.0:<port>` (logging to `<project-dir>/dev-server.log`), then run `python3 <skill-dir>/scripts/orch-state.py probe-preview --url "http://127.0.0.1:<port>"`. Never report a preview URL until `probe-preview` returns `ok: true`; if it fails, report the startup error and tail of `dev-server.log`.
 3. **Attach dev seed credentials to every report:**
-   - Read dev login credentials from `SEED_USER_EMAIL` / `SEED_USER_PASSWORD`, the project's seed script, or the auth spec. If the database holds only random mock rows with no usable login, seed one known dev account. Never expose production secrets.
+   - Read local dev login credentials from `SEED_USER_EMAIL` / `SEED_USER_PASSWORD`, the seed script, or the auth spec, and record them with `--dev-creds` in `orch-state.py`. Never expose production secrets.
    - If no auth surface has been built yet, state explicitly: *"Auth surface not built yet — no login required until feature NN."*
 
-## A2. Report, Disclose Inert Graph Controls, and Exit
+## A2. Report, Disclose Inert Graph Controls, and Hand Off
 
-Reply with the ordered card IDs, recorded models and concurrency limit, preview URL + dev credentials, and **explicitly name any orchestration controls that this project's DAG leaves inert**:
+Reply with the ordered wave plan, recorded models, `design cadence`, delegation backend, probed preview URL + dev credentials, and **explicitly name any orchestration controls that this project's DAG leaves inert**:
 
-- **Pure serial chain (`00 -> 01 -> 02 -> ...` or serialized by module overlap):** state plainly that concurrency `N > 1`, `../wt-<NN>` git worktrees, and wave-batched review titles (`feat-w<N>-review`) will **never fire** because every wave has only one ready feature.
+- **Pure serial chain (`00 -> 01 -> 02 -> ...` or serialized by module overlap):** state plainly that concurrency `N > 1` and parallel worktree fan-out will **never fire** because every wave has only one ready feature.
 
-Then stop. Do **not** work any card in Phase A; the gateway dispatcher claims the first ready card on its next 60-second tick.
+- **In Hermes Kanban mode:** exit Phase A without working any card so the 60-second gateway dispatcher claims the first `ready` card.
+- **In Universal JSON mode (all other AI agents):** proceed immediately into **Stage 2 (Upfront Design)** if `design cadence: upfront-all` has undesigned/unapproved UI specs, or into **Phase B (Wave 1)** otherwise.
