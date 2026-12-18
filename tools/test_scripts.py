@@ -30,6 +30,8 @@ MILESTONE_GIT_PY = ORCH_SCRIPTS / "milestone-git.py"
 WAVE_PLAN_PY = ORCH_SCRIPTS / "wave-plan.py"
 SECURITY_SCAN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-check" / "scripts" / "security-scan.py"
 GENERATE_CI_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-deploy" / "scripts" / "generate-ci.py"
+LINK_DESIGN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-design" / "scripts" / "link-design-artifact.py"
+CHECK_DESIGN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-design" / "scripts" / "check-design-artifact.py"
 BENCHMARK_PY = REPO_ROOT / "tools" / "benchmark_collect.py"
 
 
@@ -501,6 +503,7 @@ class TestWavePlan(unittest.TestCase):
             )
             (specs / "04c-ui.md").write_text(
                 "# 04c UI\n\n## Context Needed\n- `context/ui-context.md`\n\n"
+                "## Design Reference\n- Dashboard overview (1360px, 390px)\n\n"
                 "## Depends-On\n00\n\n## Touches\n- `public/`\n",
                 encoding="utf-8",
             )
@@ -523,6 +526,8 @@ class TestWavePlan(unittest.TestCase):
             self.assertTrue(doc["waves"][0]["parallel"])
             self.assertEqual(len(doc["serialized_overlaps"]), 1)
             self.assertEqual(doc["waves"][0]["issues"][0]["context_needed"], ["context/security-standards.md"])
+            needs_map = {x["id"]: x["needs_design"] for x in doc["waves"][0]["issues"]}
+            self.assertEqual(needs_map, {"04a": False, "04b": False, "04c": True})
 
     def test_cycle_detection_exits_nonzero(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -987,6 +992,200 @@ class TestGenerateCI(unittest.TestCase):
             # With --force succeeds
             p_force = run_py(GENERATE_CI_PY, td, "--codeowners", "alice", "--force")
             self.assertEqual(p_force.returncode, 0, p_force.stdout)
+
+
+class TestDesignScripts(unittest.TestCase):
+    def test_link_design_artifact_external_in_place_guard_and_screenshot_only(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            od_dir = base / "od-proj"
+            od_dir.mkdir()
+            ext_html = od_dir / "01-dash.html"
+            ext_html.write_text("<!doctype html><html><body><h1>Dash</h1></body></html>", encoding="utf-8")
+
+            proj = base / "app"
+            proj.mkdir()
+
+            # 1. Link external Open Design artifact cleanly
+            p1 = run_py(
+                LINK_DESIGN_PY,
+                "--project-dir", str(proj),
+                "--resolved-dir", str(od_dir),
+                "--artifact", "01-dash.html",
+                "--link-name", "01-dash-ref.html",
+            )
+            self.assertEqual(p1.returncode, 0, p1.stdout + p1.stderr)
+            d1 = json.loads(p1.stdout)
+            self.assertIn(d1["mode"], ("relative_symlink", "copied_fallback", "absolute_symlink_cross_drive"))
+            self.assertTrue((proj / "design" / "01-dash-ref.html").is_file())
+
+            # 2. Regression: in-place static-html-fallback file MUST NOT be unlinked when source == link_path
+            local_html = proj / "design" / "02-local-ref.html"
+            local_body = "<!doctype html><html><body style='background:#f4f1ea;color:#1c1917'><h1>Local</h1></body></html>"
+            local_html.write_text(local_body, encoding="utf-8")
+            p2 = run_py(
+                LINK_DESIGN_PY,
+                "--project-dir", str(proj),
+                "--resolved-dir", str(proj / "design"),
+                "--artifact", "02-local-ref.html",
+                "--link-name", "02-local-ref.html",
+            )
+            self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
+            d2 = json.loads(p2.stdout)
+            self.assertEqual(d2["mode"], "in_place_existing")
+            self.assertTrue(local_html.is_file())
+            self.assertEqual(local_html.read_text(encoding="utf-8"), local_body)
+
+            # 3. --screenshot-only requires --screenshot; if Chromium exists on host, renders real PNG
+            p_bad = run_py(
+                LINK_DESIGN_PY,
+                "--project-dir", str(proj),
+                "--artifact", "design/02-local-ref.html",
+                "--screenshot-only",
+            )
+            self.assertEqual(p_bad.returncode, 2)
+
+            lda = load_module("selcy_lda", LINK_DESIGN_PY)
+            if lda.find_headless_chromium():
+                p3 = run_py(
+                    LINK_DESIGN_PY,
+                    "--project-dir", str(proj),
+                    "--artifact", "design/02-local-ref.html",
+                    "--screenshot", "design/02-local.png",
+                    "--screenshot-only",
+                    "--width", "390",
+                    "--height", "844",
+                )
+                self.assertEqual(p3.returncode, 0, p3.stdout + p3.stderr)
+                d3 = json.loads(p3.stdout)
+                self.assertEqual(d3["mode"], "screenshot_only")
+                png_bytes = (proj / "design" / "02-local.png").read_bytes()
+                self.assertTrue(png_bytes.startswith(b"\x89PNG"))
+
+    def test_check_design_artifact_catches_anti_slop_and_validates_clean_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "context").mkdir(parents=True)
+            (root / "design").mkdir(parents=True)
+            (root / "context" / "ui-context.md").write_text(
+                "# UI Context\n\ndesign backend: static-html-fallback\n"
+                "Palette: bg `#F7F5F0`, surface `#FFFFFF`, text `#1C1917`, primary `#0F766E`.\n",
+                encoding="utf-8",
+            )
+            # Dirty HTML violating every anti-slop rule + external CDN
+            (root / "design" / "01-ledger-ref.html").write_text(
+                '<!doctype html><html><head>'
+                '<script src="https://cdn.tailwindcss.com"></script>'
+                '<style>body{background:#6366f1;}</style></head><body>'
+                '<div class="bg-indigo-600"><h1>\U0001F680 Ledger</h1>'
+                '<p>Lorem ipsum for John Doe</p>'
+                '<button onclick="alert(\'hi\')">Submit</button>'
+                '<a href="#">Click here</a></div></body></html>',
+                encoding="utf-8",
+            )
+            (root / "design" / "01-ledger.md").write_text(
+                "# Design 01 — Ledger\n\ndesign backend: static-html-fallback\n\n## Frame index\n- desktop\n",
+                encoding="utf-8",
+            )
+
+            p_fail = run_py(CHECK_DESIGN_PY, td, "--feature", "01")
+            self.assertEqual(p_fail.returncode, 1)
+            doc_fail = json.loads(p_fail.stdout)
+            rules = {v["rule"] for v in doc_fail["violations"]}
+            self.assertEqual(
+                rules,
+                {
+                    "anti_slop_demo_js",
+                    "anti_slop_emoji_icons",
+                    "anti_slop_default_purple",
+                    "anti_slop_placeholder_copy",
+                    "anti_slop_generic_cta",
+                    "fallback_external_cdn",
+                    "token_alignment",
+                },
+            )
+            self.assertTrue(any("missing required design note field" in e.lower() for e in doc_fail["errors"]))
+            self.assertTrue(any("missing png" in e.lower() for e in doc_fail["errors"]))
+
+            # Clean HTML with ratified tokens, clean typographic glyphs (×, →, ✓), and prose "confirm (" (no false positives)
+            (root / "design" / "01-ledger-ref.html").write_text(
+                "<!doctype html><html><head><style>"
+                ":root{--bg:#F7F5F0;--surface:#FFFFFF;--text:#1C1917;--primary:#0F766E;}"
+                "@media (max-width:480px){.grid{display:block;}}"
+                "</style></head><body>"
+                "<main><h1>Operating Ledger</h1>"
+                "<p>Please confirm (within 5 minutes) before closing the period \u2192 \u2713</p>"
+                "<button type='button' aria-label='Close'>\u00d7</button>"
+                "<button type='button'>Record Expense</button></main></body></html>",
+                encoding="utf-8",
+            )
+            (root / "design" / "01-ledger.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            (root / "design" / "01-ledger.md").write_text(
+                "# Design 01 — Ledger\n\n"
+                "design backend: static-html-fallback\n"
+                "quality bar: built-in + check-design-artifact.py\n\n"
+                "## Frame index\n- `01-ledger-ref.html` (1360px, 390px)\n\n"
+                "## Tokens used\n- `#F7F5F0`, `#FFFFFF`, `#1C1917`, `#0F766E`\n\n"
+                "## Intentional cross-breakpoint differences\n- Stacked summary cards at 390px.\n\n"
+                "## Ready-made components\n- None (pure CSS).\n\n"
+                "## References used\n- `awesome-design-md` dashboard summary header + dense ledger table.\n\n"
+                "## Undrawn states\n- Loading skeleton, empty state, error banner.\n\n"
+                "## Artifact locations\n- `design/01-ledger-ref.html`, `design/01-ledger.png`\n",
+                encoding="utf-8",
+            )
+
+            p_ok = run_py(CHECK_DESIGN_PY, td, "--feature", "01", "--strict-tokens")
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout + p_ok.stderr)
+            doc_ok = json.loads(p_ok.stdout)
+            self.assertTrue(doc_ok["ok"])
+            self.assertEqual(doc_ok["violations"], [])
+            self.assertEqual(doc_ok["artifacts"][0]["token_coverage"]["matched_count"], 4)
+
+            # DECLINED note passes honestly, but rejects counterfeit gate pass claims
+            (root / "design" / "02-api.md").write_text(
+                "DECLINED — design skipped, no frame to compare against\n\nDeclined by engineer.\n",
+                encoding="utf-8",
+            )
+            p_dec = run_py(CHECK_DESIGN_PY, td, "--feature", "02")
+            self.assertEqual(p_dec.returncode, 0, p_dec.stdout)
+            self.assertTrue(json.loads(p_dec.stdout)["declined"])
+
+            (root / "design" / "02-api.md").write_text(
+                "DECLINED — design skipped\n\nAnti-Slop Gate: PASS\n",
+                encoding="utf-8",
+            )
+            p_dec_bad = run_py(CHECK_DESIGN_PY, td, "--feature", "02")
+            self.assertEqual(p_dec_bad.returncode, 1)
+
+    def test_verify_gate_pre_build_design_checks_empty_and_retired_backend(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, design_ref=False)
+            (root / "context" / "feature-specs" / "02a-panel.md").write_text(
+                "# 02a Panel\n\n## Goal\nUI panel.\n\n## Design Reference\n- Panel (1360px, 390px)\n",
+                encoding="utf-8",
+            )
+            (root / "design").mkdir()
+            (root / "design" / "02a-panel.md").write_text(
+                "# Design 02a\n\ndesign backend: pen.dev\n", encoding="utf-8"
+            )
+            (root / "design" / "02a-panel-ref.html").write_text("", encoding="utf-8")
+            write_tracker(root, design="_feature 02a designed, artifacts at design/02a-panel.md_")
+
+            p_fail = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "02a")
+            self.assertEqual(p_fail.returncode, 1)
+            errs = json.loads(p_fail.stdout)["errors"]
+            self.assertTrue(any("empty reference artifact" in e.lower() for e in errs), errs)
+            self.assertTrue(any("retired design backend" in e.lower() for e in errs), errs)
+
+            (root / "design" / "02a-panel.md").write_text(
+                "# Design 02a\n\ndesign backend: static-html-fallback\n", encoding="utf-8"
+            )
+            (root / "design" / "02a-panel-ref.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+            (root / "design" / "02a-panel.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            p_ok = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "02a")
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout)
+            self.assertEqual(json.loads(p_ok.stdout)["warnings"], [])
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ Usage:
         [--project-id <od-project-id>] \
         [--od-data-dir <od-data-dir>] \
         [--screenshot <design/NN-slug.png>] \
+        [--screenshot-only] \
         [--width 1360] [--height 900]
 """
 
@@ -36,8 +37,12 @@ def resolve_artifact(
     resolved_dir: str | None,
     project_id: str | None,
     od_data_dir: str | None,
+    project_dir: pathlib.Path | None = None,
 ) -> pathlib.Path:
     candidates: list[pathlib.Path] = []
+    art_path = pathlib.Path(artifact)
+    if art_path.is_absolute():
+        candidates.append(art_path)
     if resolved_dir:
         candidates.append(pathlib.Path(resolved_dir) / artifact)
 
@@ -57,6 +62,10 @@ def resolve_artifact(
             candidates.append(root / "projects" / project_id / artifact)
         candidates.append(root / artifact)
 
+    if project_dir is not None:
+        candidates.append(project_dir / "design" / artifact)
+        candidates.append(project_dir / artifact)
+
     for cand in candidates:
         if cand.is_file():
             return cand.resolve()
@@ -64,7 +73,8 @@ def resolve_artifact(
     checked = ", ".join(str(c) for c in candidates) or "(no candidate directories)"
     raise FileNotFoundError(
         f"Open Design artifact '{artifact}' not found. Checked: {checked}. "
-        "Pass --resolved-dir from get_project(project) and --artifact from get_run.artifactPaths."
+        "Pass --resolved-dir from get_project(project) and --artifact from get_run.artifactPaths "
+        "(or an in-repo design/<file>-ref.html path with --screenshot-only)."
     )
 
 
@@ -110,53 +120,90 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-dir", required=True)
     parser.add_argument("--artifact", required=True)
-    parser.add_argument("--link-name", required=True)
+    parser.add_argument("--link-name", help="Target filename under design/ (required unless --screenshot-only)")
     parser.add_argument("--resolved-dir")
     parser.add_argument("--project-id")
     parser.add_argument("--od-data-dir")
     parser.add_argument("--screenshot")
+    parser.add_argument(
+        "--screenshot-only",
+        action="store_true",
+        help="Capture PNG screenshot from an existing HTML file without creating or modifying symlinks (for static-html-fallback or multi-breakpoint captures).",
+    )
     parser.add_argument("--width", type=int, default=1360)
     parser.add_argument("--height", type=int, default=900)
     args = parser.parse_args()
 
+    if not args.screenshot_only and not args.link_name:
+        print("ERROR: --link-name is required unless --screenshot-only is set.", file=sys.stderr)
+        return 2
+    if args.screenshot_only and not args.screenshot:
+        print("ERROR: --screenshot is required when --screenshot-only is set.", file=sys.stderr)
+        return 2
+
+    project_dir = pathlib.Path(args.project_dir).resolve()
     try:
         resolved = resolve_artifact(
-            args.artifact, args.resolved_dir, args.project_id, args.od_data_dir
+            args.artifact,
+            args.resolved_dir,
+            args.project_id,
+            args.od_data_dir,
+            project_dir=project_dir,
         )
     except FileNotFoundError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    project_dir = pathlib.Path(args.project_dir).resolve()
-    link_path = project_dir / "design" / args.link_name
-    link_path.parent.mkdir(parents=True, exist_ok=True)
-    if link_path.is_symlink() or link_path.exists():
-        link_path.unlink()
-
-    try:
-        target = os.path.relpath(resolved, link_path.parent)
-        link_mode = "relative_symlink"
-    except ValueError:
-        target = str(resolved)
-        link_mode = "absolute_symlink_cross_drive"
-
     warning: str | None = None
-    try:
-        os.symlink(target, link_path)
-    except OSError as exc:
-        # Windows without Developer Mode / admin rights cannot create symlinks; copy and warn.
-        shutil.copy2(resolved, link_path)
-        link_mode = "copied_fallback"
-        warning = (
-            f"Symlink creation failed ({exc}); wrote a file copy instead. "
-            "Record this fallback exception in design/NN-<slug>.md."
-        )
+    link_path: pathlib.Path | None = None
+    target: str | None = None
 
-    if link_mode == "absolute_symlink_cross_drive":
-        warning = (
-            "Cross-drive symlink used an absolute target; record this portability "
-            "exception in design/NN-<slug>.md."
-        )
+    if args.screenshot_only:
+        link_path = resolved
+        target = str(resolved)
+        link_mode = "screenshot_only"
+    else:
+        link_path = project_dir / "design" / args.link_name
+        link_path.parent.mkdir(parents=True, exist_ok=True)
+        # Guard against self-unlink when source artifact already lives at design/<link-name>
+        # (common in static-html-fallback mode).
+        same_target = False
+        if link_path.exists() and not link_path.is_symlink():
+            try:
+                same_target = resolved.samefile(link_path)
+            except OSError:
+                same_target = resolved == link_path.resolve()
+
+        if same_target:
+            target = link_path.name
+            link_mode = "in_place_existing"
+        else:
+            if link_path.is_symlink() or link_path.exists():
+                link_path.unlink()
+
+            try:
+                target = os.path.relpath(resolved, link_path.parent)
+                link_mode = "relative_symlink"
+            except ValueError:
+                target = str(resolved)
+                link_mode = "absolute_symlink_cross_drive"
+
+            try:
+                os.symlink(target, link_path)
+            except OSError as exc:
+                # Windows without Developer Mode / admin rights cannot create symlinks; copy and warn.
+                shutil.copy2(resolved, link_path)
+                link_mode = "copied_fallback"
+                warning = (
+                    f"Symlink creation failed ({exc}); wrote a file copy instead. "
+                    "Record this fallback exception in design/NN-<slug>.md."
+                )
+
+            if link_mode == "absolute_symlink_cross_drive":
+                warning = (
+                    "Cross-drive symlink used an absolute target; record this portability "
+                    "exception in design/NN-<slug>.md."
+                )
 
     screenshot_out: str | None = None
     if args.screenshot:

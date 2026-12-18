@@ -154,6 +154,8 @@ def build_wave_plan(
         deps = parse_depends_on(secs, known_ids, sid)
         touches = parse_list_paths(secs.get("touches", ""))
         ctx_needed = parse_list_paths(secs.get("context needed", ""))
+        design_ref_body = strip_html_comments(secs.get("design reference", "")).strip()
+        needs_design = bool(design_ref_body) and design_ref_body.lower() not in ("none", "none.", "- none")
         issues[sid] = {
             "id": sid,
             "slug": item["slug"],
@@ -161,6 +163,7 @@ def build_wave_plan(
             "branch": f"feat/{sid}-{item['slug']}",
             "worktree": f"../wt-{sid}",
             "completed": item["completed"],
+            "needs_design": needs_design,
             "depends_on": deps,
             "touches": touches,
             "context_needed": ctx_needed,

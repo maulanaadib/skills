@@ -12,7 +12,7 @@ The visual-contract half of a UI feature. `/selcy-sdd` writes the spec; this ski
 
 ## When to Use
 
-- Before `/selcy-implement NN` for any feature whose `context/feature-specs/NN-*.md` carries a `## Design Reference` section (one feature per chat, never two).
+- Before `/selcy-implement NN` for any feature (or atomic sub-feature such as `02a`, `04c`) whose `context/feature-specs/NN-*.md` carries a `## Design Reference` section (one feature per chat, never two).
 - Once upfront as `/selcy-design full` after `/selcy-sdd` (or `/selcy-audit`) and before any build, **only** when the engineer explicitly opts into whole-surface batch design on a stable data model (load [references/batch-mode-full.md](references/batch-mode-full.md)).
 
 **When NOT to use:**
@@ -47,12 +47,12 @@ This skill's primary backend is **Open Design via MCP** — either on a Windows/
 
 **`DECLINED` mode (engineer explicitly skips design on an available backend):** allowed only when the engineer chooses it intentionally. Write `design/NN-<slug>.md` titled `DECLINED — design skipped, no frame to compare against` stating who declined, when, and why; leave artifact and quality-bar fields empty (never fill template boilerplate claiming gates ran); and surface plainly in the handoff that `/selcy-check review` will have **no reference frame** for render verification on this feature.
 
-### 2. Quality-Bar Companion Skills Gate
+### 2. Quality-Bar Gate (Companion Skills or Portable Mechanical Baseline)
 
-Check whether the five companion quality-bar skills are available in the active agent profile before Step 2:
-`antislop` (10 core anti-AI-slop rules), `antislop-ui`, `antislop-layoutmobile` (for `390px` frames), `antislop-copywriting`, and `ui-ux-pro-max` (queried via `<ui-ux-pro-max-dir>/scripts/search.py --domain <style|color|chart|ux|typography|gsap> "<query>"` for 4.5:1 contrast, 44px+ touch targets, palettes, font pairings, and motion).
-
-If the companion profile is missing when full quality-bar enforcement is expected, **stop and inform the engineer** rather than silently claiming full quality-bar compliance on a minimal fallback.
+Check which UI quality-bar skills are installed in the active agent profile before Step 2:
+- **Full companion profile:** `antislop`, `antislop-ui`, `antislop-layoutmobile` (for `390px` frames), `antislop-copywriting`, and `ui-ux-pro-max` (queried via `<ui-ux-pro-max-dir>/scripts/search.py --domain <style|color|chart|ux|typography|gsap> "<query>"` for 4.5:1 contrast, 44px+ touch targets, palettes, font pairings, and motion).
+- **Equivalent installed UI skill (e.g. `impeccable`):** load its design/critique guidance alongside the mechanical gate below and record `quality bar: companion (<skill-name>) + check-design-artifact.py` in `design/NN-<slug>.md`.
+- **Portable built-in baseline (no companion UI skills installed):** do **not** claim companion profile coverage; proceed only with the engineer's acknowledgement (or when running headless `static-html-fallback`), apply the Visual Identity & Anti-Slop rules in this file directly, enforce `scripts/check-design-artifact.py` mechanically after generation, and record `quality bar: built-in + check-design-artifact.py` in `design/NN-<slug>.md`.
 
 ### 3. Reference Shelf Gate
 
@@ -98,19 +98,18 @@ If invoked as `/selcy-design full`, stop here and follow [references/batch-mode-
 2. Pre-declare at least one reference pattern (`source + specific block/pattern + reason`) for each screen.
 3. Generate each screen and requested breakpoint via `Step C4` in [references/open-design-backend.md](references/open-design-backend.md) — **one screen per `start_run`**, passing `ui-context.md` tokens and verbatim anti-slop rules in the prompt, polling `get_run` every 30–60s until terminal.
 4. **Reference Gate (post-run):** read the generated HTML via `get_artifact(project: "<projectId>", entry: "<artifactPaths[0]>")` and verify mechanically that the pre-declared component or layout pattern actually appears in the markup (cite where it appears). If missing, iterate with a new `start_run` naming the discrepancy (up to 2 fix rounds; report any remaining gap as an owed decision at handoff without silently editing HTML).
-5. **Post-Run Anti-Slop Gate (mechanical grep on artifact HTML):** scan the generated markup for:
-   - Demo JS calls: `alert(`, `prompt(`, `confirm(`
-   - Emoji used as UI icons in markup elements
-   - Default AI indigo/violet classes or hexes (`#6366f1`, `#8b5cf6`, `indigo-`, `violet-`, `purple-`) unless specified by `context/ui-context.md`
-   - Placeholder copy (`Lorem ipsum`, `John Doe`, sample names)
-   - Generic CTA microcopy (`Click here`, bare `Submit`, `Learn more` without a product verb)
-   On any hit, re-run `start_run` pointing at the exact violation (max 2 fix rounds; report any residual item as an owed decision at handoff). Never hand-edit the Open Design HTML file yourself.
-6. **Cross-breakpoint consistency check:** compare shared fields and controls across desktop (`1360px`), mobile (`390px`), and tablet (`820px`) artifacts; regenerate to fix accidental drift before linking.
-7. **Link `-ref.html` and capture PNG screenshots (`Step C5`):** run `python3 <skill-dir>/scripts/link-design-artifact.py` for each screen to create `design/NN-<slug>-ref.html` and `design/NN-<slug>.png`, then update `design/<project>-ref.html` so the project index lists every designed screen accurately.
+5. **Post-Run Anti-Slop & Contract Gate (mechanical check):** after linking `-ref.html`, capturing PNGs, and writing `design/NN-<slug>.md`, run:
+   ```bash
+   python3 <skill-dir>/scripts/check-design-artifact.py "<project-dir>" --feature <NN>
+   ```
+   The script mechanically enforces zero demo JS dialogs (`alert(`, `prompt(`, `confirm(`), zero emoji UI icons in visible markup, zero unratified indigo/violet/purple defaults (`#6366f1`, `#8b5cf6`, `indigo-*`, `violet-*`, `purple-*`) absent from `context/ui-context.md`, zero placeholder copy (`Lorem ipsum`, `John Doe`, `Acme Corp`), zero bare generic CTAs (`Click here`, `Submit`, `Learn more`), zero external framework CDNs in `static-html-fallback`, token alignment against `context/ui-context.md`, all seven required fields in `design/NN-<slug>.md`, valid `design backend:`, and `.png` screenshot presence.
+   On any violation in Open Design mode, re-run `start_run` pointing at the exact violation (max 2 fix rounds; report any residual item as an owed decision at handoff; never hand-edit Open Design HTML). In `static-html-fallback` mode, fix the prototype HTML directly and re-run `scripts/check-design-artifact.py` until exit `0`.
+6. **Cross-breakpoint consistency check:** compare shared fields and controls across desktop (`1360px`), mobile (`390px`), and tablet (`820px`) artifacts; regenerate (or update fallback CSS) to fix accidental drift before handoff.
+7. **Link `-ref.html` and capture PNG screenshots (`Step C5`):** run `python3 <skill-dir>/scripts/link-design-artifact.py` for each screen to create `design/NN-<slug>-ref.html` and `design/NN-<slug>.png` (use `--screenshot-only` for in-place `static-html-fallback` files or secondary breakpoint screenshots), then update `design/<project>-ref.html` so the project index lists every designed screen accurately.
 
 ### Step 3: Write `design/NN-<slug>.md` and Update Tracker
 
-Write `design/NN-<slug>.md` containing every required field:
+Write `design/NN-<slug>.md` starting with `design backend: <open-design|open-design-windows|static-html-fallback>` and `quality bar: <companion (...) | built-in> + check-design-artifact.py`, containing every required field:
 - **Frame index:** screen names, breakpoints, `artifactCount`, and `artifactPaths` from `get_run`.
 - **Tokens used:** hex colors, fonts, and radii from `context/ui-context.md` (any newly proposed token must be flagged for `/selcy-sync`, never edited into `ui-context.md` silently).
 - **Intentional cross-breakpoint differences:** each responsive layout difference and its rationale.
@@ -156,11 +155,11 @@ Confirm before closing the chat:
 
 - [ ] `context/ui-context.md` records `design backend:` (`open-design`, `open-design-windows`, or engineer-approved `static-html-fallback`) and `open-design project id:` (when using Open Design MCP).
 - [ ] Every screen in `## Design Reference` (including requested `390px` / `820px` breakpoints) succeeded in Open Design MCP under the single `projectId`.
-- [ ] Reference Gate and Post-Run Anti-Slop Gate both ran on the generated HTML via `get_artifact`, with any residual items disclosed.
+- [ ] Reference Gate and `scripts/check-design-artifact.py` both passed (`ok: true`, exit `0`) on the linked `-ref.html` and `design/NN-<slug>.md`, with any residual items disclosed.
 - [ ] `design/NN-<slug>-ref.html` and `design/NN-<slug>.png` exist via `scripts/link-design-artifact.py`, and `design/<project>-ref.html` is updated.
 - [ ] `design/NN-<slug>.md` contains all seven required fields, and `context/progress-tracker.md` carries the `feature NN designed` line.
 - [ ] Handoff lists all artifact paths one per line, results before next-step advice.
 
 ## Portability
 
-Any Agent Skills client on Linux, macOS, or Windows with Open Design MCP connected (`mcp__open_design__*`) and Python 3 + headless Chromium (Playwright cache or system `chromium`/`chrome`) for `scripts/link-design-artifact.py`. Companion quality-bar skills (`antislop*`, `ui-ux-pro-max`) and optional `$SELCY_DESIGN_REFS` / `$HERMES_DESIGN_REFS` clones are verified at Step 0 before generation begins.
+Any Agent Skills client on Linux, macOS, or Windows with Open Design MCP connected (`mcp__open_design__*`) — or explicit engineer-approved `static-html-fallback` — plus Python 3 and headless Chromium (Playwright cache or system `chromium`/`chrome`) for `scripts/link-design-artifact.py` and `scripts/check-design-artifact.py`. Companion UI skills (`antislop*`, `ui-ux-pro-max`, `impeccable`) and optional `$SELCY_DESIGN_REFS` / `$HERMES_DESIGN_REFS` clones are checked at Step 0 and disclosed transparently in `design/NN-<slug>.md`.

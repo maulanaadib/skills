@@ -6,23 +6,23 @@ Supporting protocols loaded on demand during Phase B of `selcy-orchestrator`.
 
 `@selcy-design` is the **only** delegated skill with a runner choice because its output is visual (`design/NN-*.md`, `design/NN-<slug>-ref.html`, `design/NN-<slug>.png`). Ask the engineer once per design-first project which runner to use, record it in `context/progress-tracker.md` and a card comment, and reuse it:
 
-1. **`opencode run` (default for unattended / batch UI work):** spawns a titled session (`<prefix>-<NN>-design`) that leaves a full `opencode` audit trail.
-2. **In-Hermes session (default when the engineer is live in chat requesting design):** calls `mcp__open_design__start_run` / `get_run` directly in the orchestrator session, runs `@selcy-design`'s artifact linker for symlinks and PNG screenshots, and drops PNGs straight into chat. (See `@selcy-design`'s Open Design gotchas note #2 if an external MCP `full_plan` run stops before artifact production.)
+1. **Headless CLI runner via `../scripts/runner.py` (default for unattended / batch UI work):** spawns a titled session (`<prefix>-<NN>-design`) on the configured runner (`opencode`, `claude`, `agy`, `codex`, or `gemini`) that leaves a full audit trail.
+2. **Interactive host session (default when the engineer is live in chat with Open Design MCP connected):** calls `mcp__open_design__start_run` / `get_run` directly in the orchestrator host session, runs `@selcy-design`'s `link-design-artifact.py` and `check-design-artifact.py` helpers, and drops PNGs straight into chat. (See `@selcy-design`'s Open Design gotchas note #2 if an external MCP `full_plan` run stops before artifact production.)
 
-`@selcy-implement`, `@selcy-check`, and `@selcy-test` **never** run inside the orchestrator's own session — they always delegate to `opencode run`.
+`@selcy-implement`, `@selcy-check`, and `@selcy-test` **never** run inside the orchestrator's own session — they always delegate via `../scripts/runner.py`.
 
-### Gate 1: Design Artifact Exists Before Builder Spawns
+### Gate 1: Design Artifact Exists Before Builder Spawns (Serial & Parallel Waves)
 
-For every feature whose spec carries `## Design Reference`, run `verify-gate.py --mode pre-build --feature <NN>` before issuing `@selcy-implement <NN>`:
-- `design/NN-*.md` (plus `design/NN-*-ref.html` unless `DECLINED`) **and** the `feature NN designed` line under `## Design` in `context/progress-tracker.md` must both exist.
-- If either is missing, delegate `@selcy-design <NN>` first — never let `@selcy-implement` invent a referenced UI screen without a frame. If both already exist (e.g. from an earlier `/selcy-design full` batch), skip `@selcy-design` without re-running it.
+`../scripts/wave-plan.py` emits `"needs_design": true` for every spec (including atomic splits such as `02a`, `04c`) that carries a non-empty `## Design Reference`. Before spawning any builder — and **before dispatching parallel worktrees** for a wave containing any `needs_design: true` issue — run `verify-gate.py --mode pre-build --feature <NN>` (and `@selcy-design`'s `check-design-artifact.py --feature <NN>` when non-`DECLINED`):
+- `design/NN-*.md` (plus valid non-empty `design/NN-*-ref.html` and `.png` unless `DECLINED` or `"screenshots skipped"` disclosed) **and** the `feature NN designed` line under `## Design` in `context/progress-tracker.md` must exist and be committed on the milestone integration branch before parallel builder worktrees branch off.
+- If either is missing, run `@selcy-design <NN>` first — never let parallel `@selcy-implement` workers race on `design/` or invent divergent UI without an approved frame. If both already exist (e.g. from an earlier `/selcy-design full` batch), skip `@selcy-design` without re-running it.
 
 ### Gate 2: Prototype Hand-Back and Engineer Approval
 
-When `@selcy-design <NN>` finishes, send the hand-back reply listing the feature name, every PNG + `-ref.html` path (one per line), the Open Design `previewUrl`, and: *"Design complete for feature NN; the builder has not run yet."*
+When `@selcy-design <NN>` finishes (with `check-design-artifact.py` exiting `0`), send the hand-back reply listing the feature name, every PNG + `-ref.html` path (one per line), the backend (`open-design`, `open-design-windows`, or `static-html-fallback`), any Open Design `previewUrl`, and: *"Design complete for feature NN; the builder has not run yet."*
 
-- **In-Hermes runner:** the engineer already received the PNGs live in chat during generation; queue the builder behind the hand-back unless the engineer pauses it.
-- **`opencode run` runner:** the engineer has **not** seen the artifacts inside the headless session yet. Hold the card with comment *"waiting for design approval on feature NN"* and **do not spawn `@selcy-implement <NN>` until the engineer approves**. Silence is never approval.
+- **Interactive host session:** the engineer already received the PNGs live in chat during generation; queue the builder behind the hand-back unless the engineer pauses it.
+- **Headless CLI runner:** the engineer has **not** seen the artifacts inside the headless session yet. Hold the card with comment *"waiting for design approval on feature NN"* and **do not spawn `@selcy-implement <NN>` until the engineer approves**. Silence is never approval.
 
 ## Read-Only Scouts
 

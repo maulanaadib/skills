@@ -33,8 +33,8 @@ Run Step 1 (Design Kickoff) from `SKILL.md` once if no `open-design project id:`
 Process each spec carrying `## Design Reference` in feature-number order, **completing one feature completely before starting the next** (never interleave screens across features):
 
 1. Read the feature spec's `## Design Reference`, `context/ui-context.md`, and the `design/NN-*.md` notes already produced earlier in this batch (cross-feature consistency is critical because no build feedback intervenes).
-2. Apply the full Quality Bar (`antislop*`, `ui-ux-pro-max`, [magicui-components/README.md](magicui-components/README.md), and at least one pre-declared reference pattern from [design-inspiration.md](design-inspiration.md)).
-3. Execute the screen runs via [open-design-backend.md](open-design-backend.md) (Steps C4–C5), run the Reference Gate and Post-Run Anti-Slop Gate (up to 2 fix iterations via `start_run`), resolve cross-breakpoint inconsistencies, link `design/NN-<slug>-ref.html`, capture `design/NN-<slug>.png`, and update `design/<project>-ref.html`.
+2. Apply the Quality Bar from `SKILL.md` (installed companion UI skills or portable built-in baseline, [magicui-components/README.md](magicui-components/README.md), and at least one pre-declared reference pattern from [design-inspiration.md](design-inspiration.md)).
+3. Execute the screen runs via [open-design-backend.md](open-design-backend.md) (Steps C4–C5) or [static-html-fallback.md](static-html-fallback.md), link `design/NN-<slug>-ref.html`, capture `design/NN-<slug>.png`, run the Reference Gate and [check-design-artifact.py](../scripts/check-design-artifact.py) until exit `0` (up to 2 fix iterations via `start_run` in Open Design mode), resolve cross-breakpoint inconsistencies, and update `design/<project>-ref.html`.
 4. **Stop on first hard failure.** If the backend errors out, a gate fails unrecoverably, or an unresolvable spec contradiction surfaces, stop immediately and report which feature halted the batch. Never skip ahead hoping later features succeed; after the engineer resolves the blocker, resume from that feature.
 
 ## Step F3: Write Per-Feature Notes and Tracker Entries

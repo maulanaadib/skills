@@ -4,6 +4,22 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-18
+
+### Added
+- **Mechanical design artifact gate (`selcy-design/scripts/check-design-artifact.py`):** zero-dependency Python validator enforcing anti-slop HTML checks (demo JS dialogs, emoji UI icons, unratified default indigo/violet/purple palettes absent from `context/ui-context.md`, placeholder copy, generic bare CTAs, external framework CDNs in `static-html-fallback`), hex token alignment against `context/ui-context.md`, all seven required fields in `design/NN-<slug>.md`, valid `design backend:` declaration, `.png` screenshot presence (or explicit `"screenshots skipped"` disclosure), and honest `DECLINED` mode validation.
+- **In-place `--screenshot-only` mode (`selcy-design/scripts/link-design-artifact.py`):** supports capturing desktop and mobile PNG screenshots directly from in-repo `design/NN-<slug>-ref.html` files for `static-html-fallback` and multi-breakpoint captures without rewriting symlinks.
+- **Wave planner design-requirement signal (`selcy-orchestrator/scripts/wave-plan.py`):** emits `"needs_design": true|false` per scheduled issue (including atomic splits `02a`, `04c`) so orchestrators run `@selcy-design` + engineer approval before dispatching parallel builder worktrees.
+- **Design script unit tests (`tools/test_scripts.py`):** added 3 new test suites covering `link-design-artifact.py`, `check-design-artifact.py`, `verify-gate.py` design gates, and `wave-plan.py` `needs_design` detection (`26/26` tests passing).
+
+### Fixed
+- **Self-unlink bug in `link-design-artifact.py`:** guarded against deleting the source HTML file when `resolved == link_path` (`in_place_existing` mode), making `static-html-fallback` safe when invoked on in-place `design/NN-<slug>-ref.html` files.
+- **Stronger pre-build design gate (`verify-gate.py`):** rejects empty or broken-symlink `design/NN-*-ref.html` files and retired design backends, and warns when `design backend:` or `.png` screenshots are missing without disclosure.
+
+### Changed
+- **Portable Quality-Bar Gate (`selcy-design/SKILL.md`, `references/static-html-fallback.md`, `references/batch-mode-full.md`):** recognizes installed UI companion skills (`antislop*`, `ui-ux-pro-max`, or equivalents such as `impeccable`) alongside a portable built-in baseline mechanically enforced by `scripts/check-design-artifact.py`, disclosing the active quality bar transparently in `design/NN-<slug>.md`.
+- **Multi-runner & parallel-wave design sync (`selcy-orchestrator/references/design-and-scouts.md`):** aligned design runner handoff rules with `../scripts/runner.py` multi-runner execution and `../scripts/wave-plan.py` pre-wave design gating.
+
 ## [2.1.2] - 2026-12-18
 
 ### Fixed

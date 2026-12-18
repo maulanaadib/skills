@@ -514,10 +514,39 @@ def main() -> int:
                         note_txt = design_notes[0].read_text(encoding="utf-8", errors="replace")
                         declined = "DECLINED" in note_txt.splitlines()[0] if note_txt.splitlines() else False
                         ref_htmls = sorted(design_dir.glob(f"{nn}-*-ref.html"))
-                        if not declined and not ref_htmls:
-                            errors.append(
-                                f"Design gate: design/{nn}-*-ref.html is missing for non-declined design feature {nn}"
+                        if not declined:
+                            if not ref_htmls:
+                                errors.append(
+                                    f"Design gate: design/{nn}-*-ref.html is missing for non-declined design feature {nn}"
+                                )
+                            else:
+                                for rh in ref_htmls:
+                                    if rh.is_symlink() and not rh.exists():
+                                        errors.append(
+                                            f"Design gate: broken symlink {rh.name} for feature {nn}"
+                                        )
+                                    elif not rh.is_file() or rh.stat().st_size == 0:
+                                        errors.append(
+                                            f"Design gate: empty reference artifact {rh.name} for feature {nn}"
+                                        )
+                            m_be = re.search(
+                                r"(?:^|\*\*|\b)design\s+backend(?:\*\*)?\s*:\s*`?([A-Za-z0-9._-]+)`?",
+                                note_txt,
+                                re.I | re.M,
                             )
+                            if not m_be:
+                                warnings.append(
+                                    f"Design gate: {design_notes[0].name} omits explicit 'design backend:' declaration"
+                                )
+                            elif m_be.group(1).lower() in ("pen", "pen.dev"):
+                                errors.append(
+                                    f"Design gate: {design_notes[0].name} declares retired design backend '{m_be.group(1)}'"
+                                )
+                            pngs = sorted(design_dir.glob(f"{nn}-*.png"))
+                            if not pngs and not re.search(r"screenshots?\s+skipped", note_txt, re.I):
+                                warnings.append(
+                                    f"Design gate: no design/{nn}-*.png screenshot found (and 'screenshots skipped' not disclosed in {design_notes[0].name})"
+                                )
                     design_sec = sections.get("Design", "")
                     if f"feature {nn} designed" not in design_sec.lower():
                         errors.append(
