@@ -166,6 +166,57 @@ def spec_requires_design(spec_path: pathlib.Path) -> bool:
     return bool(body) and body.lower() not in ("none", "none.")
 
 
+def count_review_findings(rev_text: str) -> dict[str, int]:
+    """Count real review findings by severity without false hits on headings or negations.
+
+    When a review carries ranked tier headings (`### blocks close`, `### should fix`,
+    `### nit`), counts bullet/numbered findings under those headings so lens + ranked
+    sections are never double-counted. Otherwise counts inline lens finding lines.
+    """
+    counts = {"blocks close": 0, "should fix": 0, "nit": 0}
+    tier_head_re = re.compile(r"^#{2,3}\s+(blocks[- ]close|should[- ]fix|nits?)\b", re.I)
+    placeholder_re = re.compile(
+        r"^(?:none\b|no\s+(?:unresolved\s+|open\s+)?(?:finding|blocks[- ]close|should[- ]fix|nit)|(?:zero|0)\s+(?:blocks[- ]close|should[- ]fix|nit))",
+        re.I,
+    )
+    lines = rev_text.splitlines()
+    has_tier_headings = any(tier_head_re.match(ln.strip()) for ln in lines)
+
+    if has_tier_headings:
+        cur_tier: str | None = None
+        for ln in lines:
+            s = ln.strip()
+            mh = tier_head_re.match(s)
+            if mh:
+                raw = mh.group(1).lower().replace("-", " ")
+                cur_tier = "nit" if raw.startswith("nit") else raw
+                continue
+            if re.match(r"^#{1,3}\s+", s):
+                cur_tier = None
+                continue
+            if cur_tier and re.match(r"^(?:[-*]|\d+\.)\s+", s):
+                body = re.sub(r"^(?:[-*]|\d+\.)\s+", "", s).strip()
+                if body and not placeholder_re.match(body):
+                    counts[cur_tier] += 1
+        return counts
+
+    inline_re = re.compile(
+        r"^\s*(?:(?:[-*]|\d+\.)\s+)?(?:\*\*)?(?:\[[A-Za-z0-9_ -]+\]\s*)?(?:\*\*)?(blocks[- ]close|should[- ]fix|nit)\b",
+        re.I,
+    )
+    neg_re = re.compile(r"\b(?:zero|0|no)\s+(?:blocks[- ]close|should[- ]fix|nits?)\b|\bno\s+findings\b", re.I)
+    for ln in lines:
+        s = ln.strip()
+        if not s or s.startswith("#") or neg_re.search(s):
+            continue
+        mi = inline_re.match(s)
+        if mi:
+            raw = mi.group(1).lower().replace("-", " ")
+            key = "nit" if raw.startswith("nit") else raw
+            counts[key] += 1
+    return counts
+
+
 def count_ledger_and_reviews(project_dir: pathlib.Path, nn: str | None) -> dict[str, int]:
     counts = {"open_debt": 0, "resolved_debt": 0, "shortcuts": 0, "review_findings": 0}
     debt_path = project_dir / "context" / "debt.md"
@@ -180,9 +231,7 @@ def count_ledger_and_reviews(project_dir: pathlib.Path, nn: str | None) -> dict[
         if rev_dir.is_dir():
             for rev_file in sorted(rev_dir.glob(f"{nn}*.md")):
                 rev_txt = rev_file.read_text(encoding="utf-8", errors="replace")
-                counts["review_findings"] += len(
-                    re.findall(r"\b(?:blocks close|should fix|nit)\b", rev_txt, re.I)
-                )
+                counts["review_findings"] += sum(count_review_findings(rev_txt).values())
     return counts
 
 
@@ -256,22 +305,28 @@ def check_definition_of_done(
     build_model: str | None = None,
     allow_same_model_review: bool = False,
 ) -> None:
-    """Standing Definition of Done: standards list the items, the review must answer them all."""
+    """Standing Definition of Done + review blocker/provenance gates.
+
+    Even in blast-radius bundles without `context/testing-standards.md`, any review
+    present under `context/.reviews/` is still enforced for unresolved `blocks-close`
+    findings, distinct `Reviewer-Model` provenance, and unanswered `- [ ]` checkboxes.
+    """
     if review_scope == "defer":
         warnings.append(
             f"DoD review deferred for feature {nn} (--review-scope defer); enforce at milestone finish"
         )
         return
+
     standards = project_dir / "context" / "testing-standards.md"
-    if not standards.is_file():
-        return
-    std_sections = parse_sections(standards.read_text(encoding="utf-8", errors="replace"))
-    items = CHECKBOX_OPEN_RE.findall(std_sections.get("Definition of Done", ""))
-    if not items:
-        warnings.append(
-            "DoD gate skipped: testing-standards.md '## Definition of Done' has no '- [ ]' checklist items (legacy prose form)"
-        )
-        return
+    items: list[str] = []
+    if standards.is_file():
+        std_sections = parse_sections(standards.read_text(encoding="utf-8", errors="replace"))
+        items = CHECKBOX_OPEN_RE.findall(std_sections.get("Definition of Done", ""))
+        if not items:
+            warnings.append(
+                "DoD gate skipped: testing-standards.md '## Definition of Done' has no '- [ ]' checklist items (legacy prose form)"
+            )
+
     rev_dir = project_dir / "context" / ".reviews"
     reviews: list[pathlib.Path] = []
     if rev_dir.is_dir():
@@ -287,16 +342,23 @@ def check_definition_of_done(
                 reviews = sorted(rev_dir.glob(f"{nn}*.md"))
         else:
             reviews = sorted(rev_dir.glob(f"{nn}*.md"))
+
     if not reviews:
         expected = (
             f"context/.reviews/milestone-{milestone.removeprefix('milestone/')}.md (or {nn}*.md)"
             if review_scope == "milestone" and milestone
             else f"context/.reviews/{nn}*.md"
         )
-        errors.append(
-            f"DoD gate: standards carry {len(items)} Definition of Done item(s) but no {expected} exists"
-        )
+        if items:
+            errors.append(
+                f"DoD gate: standards carry {len(items)} Definition of Done item(s) but no {expected} exists"
+            )
+        elif review_scope == "milestone":
+            warnings.append(
+                f"Review gate: no {expected} found in standards-free / blast-radius bundle"
+            )
         return
+
     block = ""
     reviewer_models: list[str] = []
     open_blockers: list[str] = []
@@ -326,6 +388,13 @@ def check_definition_of_done(
                 errors.append(
                     f"DoD gate: review authored by build model '{build_model}' — fresh-eyes review requires a different model (pass --allow-same-model-review only for explicit single-model tests)"
                 )
+    if not items:
+        unanswered_br = len(CHECKBOX_OPEN_RE.findall(block))
+        if unanswered_br:
+            errors.append(
+                f"DoD gate: {unanswered_br} Definition of Done item(s) left '- [ ]' unanswered for feature {nn}"
+            )
+        return
     if not block.strip():
         errors.append(
             f"DoD gate: review for feature {nn} has no '## Definition of Done' section"

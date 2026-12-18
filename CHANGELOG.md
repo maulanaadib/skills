@@ -4,6 +4,16 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.1.2] - 2026-12-18
+
+### Fixed
+- **Blast-radius review enforcement without `testing-standards.md` (`verify-gate.py`):** `check_definition_of_done()` now always inspects `context/.reviews/*.md` for unresolved `blocks-close` findings, distinct `Reviewer-Model` provenance, and unanswered `- [ ]` checkboxes even in blast-radius `/selcy-sdd change` repos that omit `context/testing-standards.md`.
+- **Structured review finding parser (`verify-gate.py`, `milestone-git.py`, `tools/benchmark_collect.py`):** replaced raw keyword regex counting (`\bblocks[- ]close\b`) with `count_review_findings()`, eliminating false-positive `B:2` / `S:1` PR-summary counts caused by tier headings (`### blocks close`) or negation prose (`"No finding reaches blocks-close severity"`), and preventing double-counting between lens sections and `## Ranked findings`.
+- **Parallel wave tracker conflict auto-reconciliation (`milestone-git.py`, `6755cec`):** when two concurrent worktrees in a parallel wave both update `context/progress-tracker.md` (and zero code/spec files conflict), `merge-feature` now deterministically reconciles `## Completed`, `## Next Up`, and `## In Progress` instead of aborting on a ledger-only conflict.
+
+### Changed
+- **Brownfield entry decision rule (`selcy-orchestrator/SKILL.md`, `references/phase-a-bootstrap.md`, `selcy-audit/SKILL.md`):** codified Round 4 empirical guidance — route scoped changes (`<= 5` CRs) on existing tested codebases directly to `/selcy-sdd change` (blast-radius mode) rather than full `/selcy-audit` first, reserving full `/selcy-audit` for unfamiliar or multi-milestone (`> 5` features) repos.
+
 ## [2.1.0] - 2026-12-18
 
 ### Added

@@ -423,6 +423,61 @@ class TestVerifyGate(unittest.TestCase):
             p_ok = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
             self.assertEqual(p_ok.returncode, 0, p_ok.stdout)
 
+    def test_blast_radius_without_testing_standards_enforces_blockers_and_reviewer_model(self) -> None:
+        """v2.1.2 gate: blast-radius repos omitting testing-standards.md still enforce blockers & Reviewer-Model."""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, dod_items=0)
+            (root / "context" / "testing-standards.md").unlink()
+            (root / "context" / ".reviews").mkdir(parents=True)
+            rev = root / "context" / ".reviews" / "milestone-m2.md"
+            rev.write_text(
+                "Reviewer-Model: claude-sonnet\n\n"
+                "### blocks close\n\n"
+                "1. **Broken v1 test** — `src/admin/routes.js:45`.\n\n"
+                "## Definition of Done\n\n- [x] Change spec item 1\n",
+                encoding="utf-8",
+            )
+            tracker = root / "context" / "progress-tracker.md"
+            tracker.write_text(
+                "# Progress Tracker\n\n## Current Phase\n\nBuild\n\n## Current Goal\n\n01-auth\n\n"
+                "## Models\n\nbuild: claude-sonnet\nreview: gemini-pro\n\n"
+                "## Completed\n\n- `01-auth` — done\n\n## In Progress\n\nNone.\n\n## Next Up\n\nNone.\n\n"
+                "## Open Questions\n\nNone.\n\n## Architecture Decisions\n\nNone.\n\n"
+                "## Session Notes\n\n- blast-radius test\n\n## Context Bundle State\n\n"
+                "_`context/feature-specs/` — exists — `/selcy-sdd change`_\n"
+                "_`context/.reviews/` — exists — `/selcy-check review`_\n",
+                encoding="utf-8",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "feat(01): blast-radius review with blocker")
+            git(root, "tag", "feat-01")
+
+            p_fail = run_py(
+                VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01",
+                "--review-scope", "milestone", "--milestone", "m2",
+            )
+            self.assertEqual(p_fail.returncode, 1)
+            errs = json.loads(p_fail.stdout)["errors"]
+            self.assertTrue(any("blocks-close" in e.lower() for e in errs), errs)
+            self.assertTrue(any("build model" in e.lower() for e in errs), errs)
+
+            rev.write_text(
+                "Reviewer-Model: gemini-pro\n\n"
+                "### blocks close\n\nNone. No finding reaches blocks-close severity.\n\n"
+                "### should fix\n\nNone carried forward.\n\n"
+                "### nit\n\n1. **[standards]** minor cleanup.\n\n"
+                "## Definition of Done\n\n- [x] Change spec item 1\n",
+                encoding="utf-8",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "fix(01): distinct reviewer clean review")
+            p_ok = run_py(
+                VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01",
+                "--review-scope", "milestone", "--milestone", "m2",
+            )
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout)
+
 
 class TestWavePlan(unittest.TestCase):
     def test_parallel_disjoint_issues_overlap_serialization_and_pending_only(self) -> None:
@@ -510,6 +565,46 @@ class TestBenchmarkCollect(unittest.TestCase):
             self.assertEqual((doc["gate_pass"], doc["gate_total"]), (1, 1))
             self.assertEqual(doc["findings_by_severity"]["should fix"], 1)
             self.assertEqual((doc["dod_answered"], doc["dod_unanswered"]), (2, 0))
+
+    def test_ranked_review_summary_ignores_headings_and_negations(self) -> None:
+        """v2.1.2 parser: headings and negation prose never inflate blocks-close / should-fix counts."""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, dod_items=1)
+            (root / "context" / ".reviews").mkdir(parents=True)
+            (root / "context" / ".reviews" / "milestone-m2.md").write_text(
+                "Reviewer-Model: gemini-pro\n\n"
+                "## Lens: Standards\n\n**[standards] nit** `src/a.js:10` — minor dup.\n\n"
+                "## Ranked findings\n\n"
+                "### blocks close\n\nNone. No finding in this review reaches blocks-close severity.\n\n"
+                "### should fix\n\nNone carried forward.\n\n"
+                "### nit\n\n"
+                "1. **[standards] `src/a.js:10`** — minor dup.\n"
+                "2. **[tests] `test/a.test.js:5`** — tighten assertion.\n\n"
+                "## Definition of Done\n\n- [x] Standing item 1\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                root,
+                completed="- `01-auth` — done",
+                extra_manifest="_`context/.reviews/` — exists — `/selcy-check review`_",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "feat(01): clean ranked review")
+            git(root, "tag", "feat-01")
+
+            p = run_py(BENCHMARK_PY, td, "--arm", "selcy")
+            self.assertEqual(p.returncode, 0, p.stderr)
+            doc = json.loads(p.stdout)
+            self.assertEqual(doc["findings_by_severity"], {"blocks close": 0, "should fix": 0, "nit": 2})
+
+            import importlib.util
+            spec_mg = importlib.util.spec_from_file_location("mg_mod_test", MILESTONE_GIT_PY)
+            mg_mod = importlib.util.module_from_spec(spec_mg)
+            spec_mg.loader.exec_module(mg_mod)
+            findings_s, dod_s = mg_mod.read_review_summary(root, "01", milestone="m2")
+            self.assertEqual(findings_s, "milestone: B:0 S:0 N:2")
+            self.assertEqual(dod_s, "1/1")
 
 
 class TestMilestoneGit(unittest.TestCase):

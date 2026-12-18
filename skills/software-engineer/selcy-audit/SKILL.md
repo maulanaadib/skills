@@ -26,7 +26,8 @@ A bundle with honest gaps is a map with blank spots. A bundle with invented fact
 
 ## When to run it
 
-- **No `context/` bundle exists** and you want to work on this codebase with the selcy loop. Run it once, the same way you would run `/selcy-sdd` on a new project.
+- **No `context/` bundle exists** on an unfamiliar or multi-milestone (`> 5` features) codebase and you want standing standards (`code-standards.md`, `testing-standards.md`, `security-standards.md`) reused across the roadmap. Run it once, the same way you would run `/selcy-sdd` on a new project.
+- **Scoped changes (`<= 5` CRs) on an existing tested repo → use `/selcy-sdd change` directly instead.** Blast-radius change specs skip full-bundle audit overhead while preserving all downstream review and verification gates.
 - **A `context/` bundle exists but you do not trust it.** Run with `verify` to compare the bundle against the repo and report where they disagree. Do not let it rewrite anything in that mode; it reports, you decide.
 - **Never alongside `/selcy-sdd`.** Two conventions must not both be seeded in one project. If a bundle exists and is trusted, use `/selcy-sync` to maintain it, not this skill.
 

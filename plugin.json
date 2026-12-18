@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "selcy-skills",
-  "version": "2.1.0",
+  "version": "2.1.2",
   "description": "Spec-driven development and autonomous feature-loop orchestration skills with mechanical gates, lens reviews, milestone PR workflows, CI generation, and security scanning.",
   "author": {
     "name": "SELCy",

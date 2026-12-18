@@ -67,20 +67,28 @@ def gate(project: pathlib.Path, gate_py: pathlib.Path, nn: str, has_git: bool, r
             "warnings": doc.get("warnings", [])}
 
 
-def review_stats(project: pathlib.Path) -> dict:
-    patterns = {
-        "blocks close": r"\bblocks[- ]close\b",
-        "should fix": r"\bshould[- ]fix\b",
-        "nit": r"\bnit\b",
-    }
-    sev = {k: 0 for k in patterns}
+def review_stats(project: pathlib.Path, gate_py: pathlib.Path = DEFAULT_GATE) -> dict:
+    import importlib.util
+    vg = None
+    if gate_py.is_file():
+        spec = importlib.util.spec_from_file_location("_selcy_verify_gate_bc", gate_py)
+        if spec and spec.loader:
+            vg = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(vg)
+    sev = {"blocks close": 0, "should fix": 0, "nit": 0}
     dod_answered = dod_open = 0
     rev_dir = project / "context" / ".reviews"
     files = sorted(rev_dir.glob("*.md")) if rev_dir.is_dir() else []
     for f in files:
         t = f.read_text(encoding="utf-8", errors="replace")
-        for k, pat in patterns.items():
-            sev[k] += len(re.findall(pat, t, re.I))
+        if vg is not None and hasattr(vg, "count_review_findings"):
+            counts = vg.count_review_findings(t)
+            for k in sev:
+                sev[k] += counts[k]
+        else:
+            sev["blocks close"] += len(re.findall(r"\bblocks[- ]close\b", t, re.I))
+            sev["should fix"] += len(re.findall(r"\bshould[- ]fix\b", t, re.I))
+            sev["nit"] += len(re.findall(r"\bnit\b", t, re.I))
         dod_answered += len(re.findall(r"^\s*[-*]\s*\[(?:x|X|n/a\b[^\]]*)\]", t, re.M))
         dod_open += len(re.findall(r"^\s*[-*]\s*\[\s\]", t, re.M))
     return {"review_files": len(files), "findings_by_severity": sev,
@@ -115,7 +123,7 @@ def main() -> int:
         gates = [gate(project, pathlib.Path(a.gate), nn, has_git, a.review_scope) for nn in feats]
         passed = sum(1 for g in gates if g["ok"])
         out.update({"completed_features": feats, "gate_pass": passed, "gate_total": len(gates),
-                    "gate_failures": [g for g in gates if not g["ok"]], **review_stats(project)})
+                    "gate_failures": [g for g in gates if not g["ok"]], **review_stats(project, pathlib.Path(a.gate))})
         debt = project / "context" / "debt.md"
         if debt.is_file():
             t = debt.read_text(encoding="utf-8", errors="replace")

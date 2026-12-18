@@ -62,8 +62,8 @@ This suite contains **fourteen skills**. Two sit outside worker routing altogeth
 | Skill | Orchestrator Action | Contract Boundary |
 | --- | --- | --- |
 | `/selcy-sdd` | **Names only** *(1 gated A0 bootstrap relay)* | Choosing what to build is the engineer's decision. |
-| `/selcy-audit` | **Names only** | Brownfield bundle creation belongs to the engineer. |
-| `/selcy-sdd change` | **Names only** | Planning a deliberate change belongs to the engineer; its resulting spec builds like any feature. |
+| `/selcy-audit` | **Names only** | Full brownfield bundle creation — reserve for unfamiliar or multi-milestone (`> 5` features) repos that lack enduring standards. |
+| `/selcy-sdd change` | **Names only** | Default brownfield entry for scoped changes (`<= 5` CRs) on an existing tested repo (blast-radius mode — skip full `/selcy-audit` first); its change specs build like any feature. |
 | `/selcy-design` | **Delegates before builder** *(names `full`)* | Required stage whenever a spec has `## Design Reference` and lacks `design/NN-*.md` + tracker `## Design` line. `/selcy-design full` batch trade-off is named only, never imposed. |
 | `/selcy-implement` | **Delegates** | Runs `<prefix><NN>` build session with the mechanical input-coverage gate. |
 | `/selcy-check` | **Delegates** | Runs `review` on every feature/wave (different model); runs `verify` on demand when an item is unproven. |

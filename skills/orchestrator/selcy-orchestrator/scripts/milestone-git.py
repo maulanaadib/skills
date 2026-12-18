@@ -356,6 +356,16 @@ def read_spec_goal(cwd: pathlib.Path, nn: str) -> tuple[str, str]:
     return spec.stem, goal[:160]
 
 
+def _load_verify_gate_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_selcy_verify_gate", VERIFY_GATE)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def read_review_summary(cwd: pathlib.Path, nn: str, milestone: str | None = None) -> tuple[str, str]:
     rev_dir = cwd / "context" / ".reviews"
     files = sorted(rev_dir.glob(f"{nn}*.md")) if rev_dir.is_dir() else []
@@ -367,12 +377,19 @@ def read_review_summary(cwd: pathlib.Path, nn: str, milestone: str | None = None
             via_milestone = True
     if not files:
         return "none", "n/a"
+    vg = _load_verify_gate_module()
     blocks = should = nits = dod_done = dod_open = 0
     for f in files:
         t = f.read_text(encoding="utf-8", errors="replace")
-        blocks += len(re.findall(r"\bblocks[- ]close\b", t, re.I))
-        should += len(re.findall(r"\bshould[- ]fix\b", t, re.I))
-        nits += len(re.findall(r"\bnit\b", t, re.I))
+        if vg is not None and hasattr(vg, "count_review_findings"):
+            counts = vg.count_review_findings(t)
+            blocks += counts["blocks close"]
+            should += counts["should fix"]
+            nits += counts["nit"]
+        else:
+            blocks += len(re.findall(r"^\s*(?:[-*]|\d+\.)\s*(?:\*\*)?(?:\[[^\]]+\]\s*)?blocks[- ]close\b", t, re.I | re.M))
+            should += len(re.findall(r"^\s*(?:[-*]|\d+\.)\s*(?:\*\*)?(?:\[[^\]]+\]\s*)?should[- ]fix\b", t, re.I | re.M))
+            nits += len(re.findall(r"^\s*(?:[-*]|\d+\.)\s*(?:\*\*)?(?:\[[^\]]+\]\s*)?nit\b", t, re.I | re.M))
         dod_done += len(re.findall(r"^\s*[-*]\s*\[(?:x|X|n/a\b[^\]]*)\]", t, re.M))
         dod_open += len(re.findall(r"^\s*[-*]\s*\[\s\]", t, re.M))
     prefix = "milestone: " if via_milestone else ""
