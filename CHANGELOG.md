@@ -4,6 +4,15 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.4.1] - 2026-12-18
+
+### Added
+- **Four-layer anti-wipe protection for `00-project-setup` and all build commits (`verify-gate.py`, `selcy-sdd`, `selcy-implement`, `selcy-orchestrator`):**
+  1. **Mandatory git seed-commit baseline (`selcy-sdd/SKILL.md`, `selcy-orchestrator/SKILL.md`, `references/phase-a-bootstrap.md`, `verify-gate.py`):** requires committing `AGENTS.md`, `context/`, and `docs/prd.md` (if present) as an initial seed commit (`chore: seed SELCy context bundle`) before running `00-project-setup` or any worker; mechanically enforced by `verify-gate.py --mode bootstrap` and `--mode pre-build` (unless `--no-git` is explicitly acknowledged).
+  2. **Non-destructive temp-directory scaffold protocol (`selcy-sdd/templates/project-setup.md`, `selcy-implement/SKILL.md`):** forbids `--overwrite`, `--force`, interactive *"Remove existing files"* prompts, and root `rm -rf *` against project roots containing protected SELCy paths (`AGENTS.md`, `context/`, `design/`, `docs/`, `.git/`), mandating scaffolding into a temporary directory (`.scaffold-tmp`), stripping its nested `.git/`, merging app files without clobbering protected paths, and verifying intact contracts.
+  3. **Mechanical committed & uncommitted anti-deletion gate (`selcy-orchestrator/scripts/verify-gate.py`):** `--mode post-build` now rejects both uncommitted deletions and committed deletions (`HEAD~1..HEAD`, `--claimed-commit~1..--claimed-commit`, `merge-base(main, HEAD)..HEAD` on feature/milestone branches, and `<root-commit>..HEAD` on `00-project-setup`) of any protected file under `AGENTS.md`, `context/`, `design/`, or `docs/prd.md`.
+  4. **Anti-wipe regression test suite (`tools/test_scripts.py`):** added `test_seed_commit_and_anti_wipe_deletion_gates` proving seed-commit enforcement, uncommitted wipe detection, committed single- and multi-commit wipe detection on both `00-project-setup` and feature branches, and clean recovery after restore (`32/32` tests passing).
+
 ## [2.4.0] - 2026-12-18
 
 ### Added

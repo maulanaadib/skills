@@ -3,16 +3,19 @@
 
 Replaces prose-only gate checks with deterministic filesystem and git checks:
   - bootstrap:  progress-tracker.md structure, Context Bundle State manifest vs disk,
-                git repository check (or explicit --no-git degraded mode).
-  - pre-build:  bootstrap checks + feature spec existence (2-digit NN join key),
-                no _stale:_ marker blocking feature NN, recorded build model in
-                ## Models, and Design Reference pre-spawn artifacts when required.
+                git repository + seed-commit baseline check (or explicit --no-git
+                degraded mode).
+  - pre-build:  bootstrap checks + seed-commit baseline check + feature spec existence
+                (2-digit NN join key), no _stale:_ marker blocking feature NN, recorded
+                build model in ## Models, and Design Reference pre-spawn artifacts when
+                required (including upfront-all cadence & design approval).
   - post-build: bootstrap checks + feature NN recorded in Completed, clean git
                 working tree & claimed commit/feat-NN tag verification (catches
-                hallucinated commits), context/ contract-drift check (catches
-                builder-forged spec/standards edits), docs/CHECK.md compliance
-                note when -ref.html exists, the Definition of Done checklist answered in the review, and artifact counts (review findings,
-                open/resolved debt rows).
+                hallucinated commits), context/ contract-drift & anti-wipe deletion
+                check (catches builder-forged edits or deleted AGENTS.md, context/,
+                design/, or docs/prd.md files), docs/CHECK.md compliance note when
+                -ref.html exists, the Definition of Done checklist answered in the
+                review, and artifact counts (review findings, open/resolved debt rows).
 
 Exits 0 when all checks pass, 1 on any gate failure, 2 on bad CLI arguments.
 Machine-readable JSON is printed to stdout; diagnostics go to stderr.
@@ -51,6 +54,182 @@ MANIFEST_ROW_RE = re.compile(
 )
 
 TIMESTAMP_RE = re.compile(r"\b20\d{2}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})?\b")
+PORCELAIN_LINE_RE = re.compile(r"^\s*([MADRCU?!]{1,2})\s+(.+)$")
+
+PROTECTED_EXACT = {"AGENTS.md", "docs/prd.md"}
+PROTECTED_PREFIXES = ("context/", "design/")
+DELETION_EXEMPT = {"context/.orchestrator-state.json"}
+DELETION_EXEMPT_PREFIXES = ("context/status/",)
+
+
+def is_protected_path(rel_path: str, project_dir: pathlib.Path) -> bool:
+    norm = rel_path.replace("\\", "/").strip().strip('"')
+    if norm in DELETION_EXEMPT or any(norm.startswith(p) for p in DELETION_EXEMPT_PREFIXES):
+        return False
+    # Legacy one-time migration: context/AGENTS.md moved to root AGENTS.md
+    if norm == "context/AGENTS.md" and (project_dir / "AGENTS.md").is_file():
+        return False
+    return norm in PROTECTED_EXACT or any(norm.startswith(p) for p in PROTECTED_PREFIXES)
+
+
+def check_seed_commit_baseline(
+    project_dir: pathlib.Path,
+    mode: str,
+    nn: str | None,
+    errors: list[str],
+) -> None:
+    """Enforce that SELCy contract files are committed in git HEAD before scaffolding/building."""
+    rc_head, _ = run_git(project_dir, "rev-parse", "--verify", "HEAD")
+    if rc_head != 0:
+        errors.append(
+            "Seed commit gate: git repository has no commits yet — commit AGENTS.md and context/ "
+            "(e.g. 'chore: seed SELCy context bundle') before running 00-project-setup or any build"
+        )
+        return
+
+    rc_tr, tracked_tr = run_git(
+        project_dir, "-c", "core.quotepath=false",
+        "ls-tree", "--name-only", "HEAD", "--", "context/progress-tracker.md",
+    )
+    if rc_tr != 0 or not tracked_tr.strip():
+        errors.append(
+            "Seed commit gate: context/progress-tracker.md is not committed in git HEAD yet — "
+            "commit AGENTS.md and context/ ('chore: seed SELCy context bundle') before scaffolding or building"
+        )
+
+    if (project_dir / "AGENTS.md").is_file():
+        rc_ag, tracked_ag = run_git(
+            project_dir, "-c", "core.quotepath=false",
+            "ls-tree", "--name-only", "HEAD", "--", "AGENTS.md",
+        )
+        if rc_ag != 0 or not tracked_ag.strip():
+            errors.append(
+                "Seed commit gate: root AGENTS.md exists on disk but is not committed in git HEAD yet — "
+                "commit AGENTS.md alongside context/ before running 00-project-setup"
+            )
+
+    # At bootstrap or right before 00-project-setup, every generated contract/spec/PRD on disk
+    # must already live in git HEAD so destructive framework initializers cannot permanently wipe them.
+    if mode == "bootstrap" or nn == "00":
+        rc_ctx, tracked_ctx_out = run_git(
+            project_dir, "-c", "core.quotepath=false",
+            "ls-tree", "-r", "--name-only", "HEAD", "--", "context",
+        )
+        tracked_ctx = {
+            ln.replace("\\", "/").strip()
+            for ln in tracked_ctx_out.splitlines()
+            if ln.strip()
+        } if rc_ctx == 0 else set()
+        untracked_contracts: list[str] = []
+        ctx_dir = project_dir / "context"
+        if ctx_dir.is_dir():
+            for f in sorted(ctx_dir.rglob("*.md")):
+                rel = f.relative_to(project_dir).as_posix()
+                if (
+                    rel == "context/.sdd-state.md"
+                    or rel.startswith("context/.reviews/")
+                    or rel.startswith("context/status/")
+                ):
+                    continue
+                if rel not in tracked_ctx:
+                    untracked_contracts.append(rel)
+        if (project_dir / "docs" / "prd.md").is_file():
+            rc_prd, tracked_prd = run_git(
+                project_dir, "-c", "core.quotepath=false",
+                "ls-tree", "--name-only", "HEAD", "--", "docs/prd.md",
+            )
+            if rc_prd != 0 or not tracked_prd.strip():
+                untracked_contracts.append("docs/prd.md")
+        if untracked_contracts:
+            preview = ", ".join(untracked_contracts[:6])
+            more = f" (+{len(untracked_contracts) - 6} more)" if len(untracked_contracts) > 6 else ""
+            errors.append(
+                f"Seed commit gate: uncommitted SELCy contract file(s) not yet in git HEAD ({preview}{more}) — "
+                "commit them as 'chore: seed SELCy context bundle' before running 00-project-setup"
+            )
+
+
+def check_committed_contract_deletions(
+    project_dir: pathlib.Path,
+    nn: str,
+    claimed_commit: str | None,
+    errors: list[str],
+) -> None:
+    """Reject any build commit that deleted protected SELCy contract, design, or PRD files."""
+    rev_specs: list[str] = []
+
+    rc_p, _ = run_git(project_dir, "rev-parse", "--verify", "HEAD~1")
+    if rc_p == 0:
+        rev_specs.append("HEAD~1..HEAD")
+
+    if claimed_commit:
+        rc_cp, _ = run_git(project_dir, "rev-parse", "--verify", f"{claimed_commit}~1")
+        if rc_cp == 0:
+            rev_specs.append(f"{claimed_commit}~1..{claimed_commit}")
+
+    rc_br, cur_branch = run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")
+    if rc_br == 0 and cur_branch not in ("main", "master", "HEAD"):
+        for base_ref in ("main", "master"):
+            rc_mb, mb = run_git(project_dir, "merge-base", base_ref, "HEAD")
+            if rc_mb == 0 and mb.strip():
+                rev_specs.append(f"{mb.strip()}..HEAD")
+                break
+
+    # For 00-project-setup (highest scaffold-wipe risk), scan full history up to HEAD
+    # so files added in a seed commit after an initial README/partial commit and then wiped
+    # in an earlier setup commit are still caught unless restored by HEAD.
+    if nn == "00":
+        rc_head, _ = run_git(project_dir, "rev-parse", "--verify", "HEAD")
+        if rc_head == 0:
+            rev_specs.append("HEAD")
+
+    rc_ls, head_tracked_out = run_git(
+        project_dir,
+        "-c", "core.quotepath=false",
+        "ls-tree", "-r", "--name-only", "HEAD",
+        "--", "AGENTS.md", "context", "design", "docs/prd.md",
+    )
+    tracked_in_head = {
+        ln.replace("\\", "/").strip().strip('"')
+        for ln in head_tracked_out.splitlines()
+        if ln.strip()
+    } if rc_ls == 0 else set()
+
+    deleted_paths: set[str] = set()
+    seen_specs: set[str] = set()
+    for rev_spec in rev_specs:
+        if rev_spec in seen_specs:
+            continue
+        seen_specs.add(rev_spec)
+        rc_d, log_out = run_git(
+            project_dir,
+            "-c", "core.quotepath=false",
+            "log",
+            "--diff-filter=D",
+            "--name-only",
+            "--pretty=format:",
+            rev_spec,
+            "--",
+            "AGENTS.md",
+            "context",
+            "design",
+            "docs/prd.md",
+        )
+        if rc_d != 0 or not log_out:
+            continue
+        for ln in log_out.splitlines():
+            p = ln.replace("\\", "/").strip().strip('"')
+            if p and p not in tracked_in_head and is_protected_path(p, project_dir):
+                deleted_paths.add(p)
+
+    if deleted_paths:
+        ordered = sorted(deleted_paths)
+        preview = ", ".join(ordered[:8])
+        more = f" (+{len(ordered) - 8} more)" if len(ordered) > 8 else ""
+        errors.append(
+            f"Contract anti-wipe gate: commit history deleted protected SELCy file(s): {preview}{more} — "
+            "restore from git and never wipe AGENTS.md, context/, design/, or docs/prd.md during scaffolding or builds"
+        )
 
 
 def run_git(project_dir: pathlib.Path, *args: str) -> tuple[int, str]:
@@ -595,8 +774,12 @@ def main() -> int:
         goal = sections.get("Current Goal", "").strip()
         if not goal or goal.lower() in ("none", "none.", "- none"):
             errors.append("progress-tracker.md '## Current Goal' is empty")
+        if has_git:
+            check_seed_commit_baseline(project_dir, args.mode, None, errors)
 
     if args.mode in ("pre-build", "post-build") and nn:
+        if args.mode == "pre-build" and has_git:
+            check_seed_commit_baseline(project_dir, args.mode, nn, errors)
         spec_path = find_feature_spec(project_dir, nn)
         if not spec_path:
             errors.append(f"No feature spec matching context/feature-specs/{nn}-*.md")
@@ -680,6 +863,16 @@ def main() -> int:
                             and not ln.replace("\\", "/").strip().endswith("context/.orchestrator-state.json")
                         ]
                         if dirty_lines:
+                            wiped_dirty: list[str] = []
+                            for ln in dirty_lines:
+                                m_p = PORCELAIN_LINE_RE.match(ln)
+                                if m_p and "D" in m_p.group(1) and is_protected_path(m_p.group(2), project_dir):
+                                    wiped_dirty.append(m_p.group(2).strip())
+                            if wiped_dirty:
+                                errors.append(
+                                    "Contract anti-wipe gate: uncommitted deletion of protected SELCy file(s): "
+                                    + ", ".join(wiped_dirty)
+                                )
                             # Detect contract forgery under context/ specifically
                             forged = [
                                 ln for ln in dirty_lines
@@ -695,6 +888,8 @@ def main() -> int:
                             errors.append(
                                 f"Working tree is not clean ({len(dirty_lines)} dirty file(s)) — possible hallucinated commit"
                             )
+
+                    check_committed_contract_deletions(project_dir, nn, args.claimed_commit, errors)
 
                     if args.expected_branch:
                         rc_br, cur_branch = run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")

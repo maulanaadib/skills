@@ -192,6 +192,8 @@ Most features are both.
 
 Install dependencies just in time: only what this feature's `## Implementation` names, not every library the stack table lists. Each later feature installs its own.
 
+**Safe non-destructive scaffolding (`00-project-setup` and any generator CLI).** Never run a framework initializer or generator with `--overwrite`, `--force`, interactive *"Remove existing files"*, or `rm -rf *` directly against a project root that already holds `AGENTS.md`, `context/`, `design/`, or `docs/`. Always scaffold into a temporary directory (e.g. `.scaffold-tmp`), delete the template's inner `.git/`, copy the generated application files into the root without overwriting protected paths (`AGENTS.md`, `context/`, `design/`, `docs/`, `.git/`), remove `.scaffold-tmp`, and confirm every `context/` file remains intact.
+
 **Verify third-party APIs against the installed version before writing calls (source-driven gate).** Before using a non-trivial library, framework, ORM, or external SDK, read its resolved version from the lockfile or installed package and verify the exact signatures against local type definitions/source or versioned official docs — never from training memory. See [references/source-verification.md](references/source-verification.md). If the installed version and memory disagree, the installed version wins; if neither types nor docs can be verified, probe the package or flag the assumption in `progress-tracker.md` instead of guessing.
 
 **Write real code, then run it.** The product of this step is working files on disk plus a run that exercised them — not a plan, not a set of notes, and never an analysis followed by exit 0. A builder that writes "the approach would be…" and stops has produced documentation, and documentation cannot fail a lint or a test. Concretely: create or modify the source files, then execute something that proves them (the run command the stack uses — type check, lint, the app itself), then report the observed result. If the work is genuinely blocked, the only honest move is to say so and stop with the blocker named — never to describe what you would have done and exit cleanly. A clean exit with no code in the diff is the failure mode; the check that catches it is a non empty diff plus a real run before Step 4.
@@ -325,6 +327,7 @@ Keep it short. It is a handoff, not a summary of the project.
 
 - Never builds two features in one chat.
 - Never edits another feature's spec, and never rewrites a standards file to make a build fit.
+- Never deletes or overwrites `AGENTS.md`, `context/`, `design/`, or `docs/prd.md` (including during `00-project-setup` scaffolding or boilerplate cleanup).
 - Never invents a value the bundle does not name.
 - Never guesses third-party API signatures from memory when the installed version's types or versioned docs can be checked.
 - Never commits on a red test or a failed check.
@@ -346,6 +349,7 @@ Keep it short. It is a handoff, not a summary of the project.
 - Skipping `Check When Done` commands or committing with red tests, failing lint/typecheck, or uncommitted `context/` edits.
 - Writing tests that overwrite or mutate tracked production files under `src/` or `public/` in-place (breaks parallel test runners and risks corrupting the repo on abort — inject temp fixture directories instead).
 - Committing directly to `main` when the bundle chose milestone integration branches (`milestone/<slug>` + `feat/<NN>`).
+- Running a framework initializer with `--overwrite`/`--force` or *"Remove existing files"* against the project root instead of scaffolding in a temporary directory.
 
 ## Verification
 

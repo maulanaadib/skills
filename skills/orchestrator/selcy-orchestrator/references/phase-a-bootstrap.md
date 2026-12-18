@@ -16,7 +16,8 @@ Run Phase A **once per project**, interactively, after the `context/` bundle is 
    - **Brownfield entry rule (when naming a brownfield bootstrap to the engineer):**
      - **Scoped change on an existing tested codebase (`<= 5` change requests, clear blast radius):** run **`/selcy-sdd change`** directly (blast-radius mode: `progress-tracker.md` + atomic `context/feature-specs/<NN>-change-*.md`). Do **not** run full `/selcy-audit` first — pre-auditing an already-tested codebase for a few localized changes burns heavy bootstrap tokens with no safety gain over blast-radius specs.
      - **Unfamiliar or multi-milestone brownfield repo (`> 5` features, missing tests, or no standing standards yet):** run **`/selcy-audit`** first so enduring standards files (`code-standards.md`, `testing-standards.md`, `security-standards.md`) amortize across the roadmap.
-3. **Run mechanical bootstrap verification:**
+3. **Ensure seed commit baseline and run mechanical bootstrap verification:**
+   Before `00-project-setup` or any worker runs (unless degraded `--no-git` was explicitly acknowledged), ensure `AGENTS.md`, `context/`, and `docs/prd.md` (if present) are committed to git (`chore: seed SELCy context bundle`) so framework scaffolding can never permanently wipe contracts. Then run:
 
    ```bash
    python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode bootstrap

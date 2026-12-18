@@ -8,19 +8,29 @@ Stand up the raw project from the stack decision and clean the framework boilerp
 
 <SCAFFOLD_STEPS>
 
-Initialize the project with the framework's own initializer for the stack Stage 3 chose. Keep the repo the initializer creates. Install only what the first slice needs, not every library the stack names.
+Initialize the project with the framework's own initializer for the stack Stage 3 chose, using a **strictly non-destructive temp-directory scaffold** so existing SELCy contract files can never be wiped. Install only what the first slice needs, not every library the stack names.
+
+**Protected paths — NEVER delete, overwrite, or move out of root:** `AGENTS.md`, `context/`, `design/`, `docs/`, and `.git/`.
+
+**Mandatory safe scaffold sequence:**
+1. Confirm the seed commit (`AGENTS.md`, `context/`, and `docs/prd.md` if present) already exists in `git HEAD` (`git status` / `git log -1`). If not, initialize git if needed and commit those protected files first (`chore: seed SELCy context bundle`) before running any initializer.
+2. **Never** run an initializer directly against a non-empty project root with `--overwrite`, `--force`, `--yes` (if it clears files), interactive *"Remove existing files and continue"* / *"Empty directory"* prompts, or `rm -rf *`.
+3. Run the framework initializer into an empty temporary directory (e.g. `./.scaffold-tmp` or `../_scaffold-tmp`).
+4. Remove the initializer's nested `.git/` directory inside `.scaffold-tmp` so the project's existing root `.git/` and seed commit stay intact.
+5. Copy or move the generated application files from `.scaffold-tmp` into the project root **without clobbering** `AGENTS.md`, `context/`, `design/`, `docs/`, or `.git/` (merge `README.md` or `.gitignore` rather than blind-overwriting).
+6. Delete `.scaffold-tmp`, then verify `AGENTS.md`, `context/progress-tracker.md`, and `context/feature-specs/` are still intact on disk.
 
 ## Boilerplate Cleanup
 
 <CLEANUP_STEPS>
 
-What to delete, what to simplify, what the placeholder page renders. These are taste calls, so they are asked, not inferred.
+What to delete, what to simplify, what the placeholder page renders. These are taste calls, so they are asked, not inferred. Cleanup removes **only** framework starter boilerplate (sample pages, starter logos, demo styles) — never `AGENTS.md`, `context/`, `design/`, or `docs/`.
 
 ## Verify
 
 <VERIFY_STEPS>
 
-A dev server or build runs, and the placeholder page renders. Nothing else is verified here.
+A dev server or build runs, the placeholder page renders, and protected SELCy paths (`AGENTS.md`, `context/progress-tracker.md`, `context/feature-specs/`) remain intact with zero deleted contract files. Nothing else is verified here.
 
 ## GitHub Repository
 
@@ -41,9 +51,9 @@ git push -u origin main
 ```
 
 Rules:
-- If the initializer already created a git repo with commits, do not run `git init` again; add the remote and push instead.
+- If the seed commit (`chore: seed SELCy context bundle`) already initialized a git repo on `main`, do **not** run `git init` again or replace `.git/`; commit the scaffold and boilerplate cleanup on top of the seed commit, then add the remote and push.
 - Never force push, and never overwrite an existing remote branch.
-- Commit the scaffold and the cleanup as one first commit, not many.
+- Commit the scaffold and the cleanup as one commit, not many, and confirm `git diff --name-status --diff-filter=D HEAD~1..HEAD -- AGENTS.md context/ design/ docs/prd.md` is empty.
 
 If the engineer gave no repository URL, this project is local only. Skip this section entirely: no remote, no push, no `git remote add`. Say so plainly in the handoff so no later feature spec assumes a remote exists. The project still gets a local git repo and local commits, so the `## Commit and Push` section of every feature spec still runs, it just never pushes.
 

@@ -71,7 +71,7 @@ This suite contains **fourteen skills**. Excluding `selcy-orchestrator` itself a
    - For CLI runners (`opencode`, `claude`, `agy`, `codex`, `gemini`): run live probe `python3 <skill-dir>/scripts/runner.py <runner> spawn --project-dir "<project-dir>" --title "<prefix>-probe-ready" --prompt "echo ready"` and confirm `--skill selcy-sync` resolves as a real skill (never plain text). See [references/runners.md](references/runners.md).
    - For native host subagents or Orca workers: verify subagent worktree access and confirm how distinct-model review will run (native model switch or `scripts/runner.py` fallback).
 4. **Role models & cadence recorded** in `context/progress-tracker.md` (`## Models`: `runner:`, `build:`, `review:` ≠ `build:`, `test:`) and `context/ui-context.md` (`design cadence: upfront-all | per-feature` when UI features exist).
-5. **Git repository initialized** (or degraded `--no-git` mode explicitly acknowledged by the engineer).
+5. **Git repository initialized with seed commit:** `AGENTS.md`, `context/`, and `docs/prd.md` (if present) are committed in `git HEAD` (`chore: seed SELCy context bundle`) before `00-project-setup` or any worker runs (enforced mechanically by `verify-gate.py --mode bootstrap` and `--mode pre-build`; or degraded `--no-git` mode explicitly acknowledged by the engineer).
 
 ## Phase A: Bootstrap Orchestration (Once per Project)
 
@@ -164,6 +164,7 @@ Stop the entire run if `context/progress-tracker.md` is missing/unreadable or 3 
 - Assuming Hermes Kanban is present when `orch-state.py detect` reports `hermes_kanban_active: false`.
 - Forking sibling `-r2` build sessions instead of resuming the single recorded `session_id`.
 - Editing `context/` contracts to match buggy code instead of blocking on an owed decision.
+- Running `00-project-setup` before `AGENTS.md` and `context/` are committed in git, or letting any build commit delete protected SELCy files (`AGENTS.md`, `context/`, `design/`, `docs/prd.md`).
 
 ## Verification
 

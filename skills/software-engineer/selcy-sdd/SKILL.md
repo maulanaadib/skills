@@ -273,7 +273,9 @@ bundle did not settle. Generation is never blocked by this gate — the bundle
 is handed over with its gaps named, not hidden, and the build starts on a
 bundle whose every file is either a contract or a named gap.
 
-### Step 5: Handoff report
+### Step 5: Seed commit and handoff report
+
+**Seed commit before `00-project-setup` (anti-wipe baseline).** Whenever git is available (and the engineer has not explicitly chosen degraded `--no-git` mode), ensure a git repository exists (`git init -b main` if none yet) and create an initial seed commit containing `AGENTS.md`, `context/`, and `docs/prd.md` (if present) — e.g. `chore: seed SELCy context bundle` — **before** handing off to `/selcy-implement 00-project-setup`. `verify-gate.py --mode bootstrap` and `--mode pre-build --feature 00` mechanically enforce this seed commit so a framework initializer can never permanently wipe contracts.
 
 Report, in plain language:
 - What was written (file list, counts).
@@ -381,4 +383,5 @@ Then run `/selcy-sync` or tell the engineer to, because a change that touched a 
 - [ ] All required frontier stages resolved with the engineer (zero silently invented stack, auth, env var, or branch rules).
 - [ ] Generated `context/` files match every manifest entry in `progress-tracker.md` (`## Context Bundle State`), and root `AGENTS.md` carries the generated marker.
 - [ ] Every feature spec's `## Check When Done` agrees with `testing-standards.md` and `architecture-context.md` (including `## Production Readiness Targets`).
+- [ ] Initial seed commit (`AGENTS.md`, `context/`, and `docs/prd.md` if present) created in git before `00-project-setup` (unless `--no-git` was explicitly chosen).
 - [ ] `verify-gate.py "<project-dir>" --mode bootstrap` passes on the generated bundle.
