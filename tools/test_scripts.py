@@ -1724,7 +1724,33 @@ class TestDesignScripts(unittest.TestCase):
             self.assertEqual(p_match.returncode, 0, p_match.stdout)
             doc_match = json.loads(p_match.stdout)
             self.assertEqual(doc_match["live_token_parity"]["ratio"], 1.0)
+            self.assertEqual(doc_match["png_count"], 1)
             self.assertEqual(doc_match["live_png_count"], 1)
+
+            # 3. Even without --check-live-screenshots, live PNGs must not inflate png_count or hide in live_png_count=0
+            (root / "design" / "01-board-live-mobile.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            (root / "design" / "01-board-delivery.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            p_counts = run_py(CHECK_DESIGN_PY, td, "--feature", "01", "--strict-tokens", "--verify-live-css", "public")
+            self.assertEqual(p_counts.returncode, 0, p_counts.stdout)
+            doc_counts = json.loads(p_counts.stdout)
+            self.assertEqual(doc_counts["png_count"], 2)       # 01-board.png + 01-board-delivery.png
+            self.assertEqual(doc_counts["live_png_count"], 2)  # live-desktop + live-mobile
+
+            # 4. Missing prototype PNG must still fail even when a live PNG exists, and 'live' inside slug is prototype
+            (root / "design" / "01-board.png").unlink()
+            (root / "design" / "01-board-delivery.png").unlink()
+            p_missing_proto = run_py(CHECK_DESIGN_PY, td, "--feature", "01", "--strict-tokens")
+            self.assertEqual(p_missing_proto.returncode, 1)
+            self.assertTrue(
+                any("Missing PNG screenshot" in e for e in json.loads(p_missing_proto.stdout)["errors"]),
+                p_missing_proto.stdout,
+            )
+
+            mod = load_module("check_design_artifact_v242", CHECK_DESIGN_PY)
+            self.assertFalse(mod.is_live_screenshot(pathlib.Path("03-live-feed.png"), "03-live-feed"))
+            self.assertFalse(mod.is_live_screenshot(pathlib.Path("03-live-feed-mobile.png"), "03-live-feed"))
+            self.assertTrue(mod.is_live_screenshot(pathlib.Path("03-live-feed-live-desktop.png"), "03-live-feed"))
+            self.assertFalse(mod.is_live_screenshot(pathlib.Path("03-delivery-desktop.png"), "03-delivery"))
 
 
 if __name__ == "__main__":

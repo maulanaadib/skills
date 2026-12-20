@@ -48,7 +48,10 @@ path to the validated prototype — `design/NN-<slug>.md` +
 one-line note "build to this frame". On a design-first project, for a
 feature with no UI: write `None.` A builder that cannot find this section
 redesigns the screen from taste; a reviewer that cannot find it has
-nothing to compare the render against.>
+nothing to compare the render against. When `-ref.html` exists, the builder
+must also write its compliance note to `docs/CHECK.md` before commit (do not
+add `docs/CHECK.md` to `## Touches` solely for this note, so parallel UI
+specs are not artificially serialized).>
 
 ## Check When Done
 

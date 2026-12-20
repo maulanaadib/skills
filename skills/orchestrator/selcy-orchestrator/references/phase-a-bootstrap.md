@@ -33,16 +33,19 @@ Run Phase A **once per project**, interactively, after the `context/` bundle is 
 
 ## A1. Initialize Universal State (and Optional Hermes Kanban Cards)
 
-1. **Compute the overlap-safe DAG & initialize `context/.orchestrator-state.json`:**
+1. **Compute the overlap-safe DAG, start the milestone branch, and initialize `context/.orchestrator-state.json`:**
+   Compute the wave plan and create `milestone/<slug>` **first** while the working tree is clean right after the seed commit (`chore: seed SELCy context bundle`):
    ```bash
    python3 <skill-dir>/scripts/wave-plan.py "<project-dir>" --pending-only --concurrency 2 --milestone <slug>
+   python3 <skill-dir>/scripts/milestone-git.py start --project-dir "<project-dir>" --milestone <slug> --base main
+   ```
+   Then initialize durable orchestration state on `milestone/<slug>` and commit `context/.orchestrator-state.json` so subsequent `merge-feature` calls see a clean working tree (if `orch-state.py init` already ran before `milestone-git.py start`, commit `context/.orchestrator-state.json` before calling `start`):
+   ```bash
    python3 <skill-dir>/scripts/orch-state.py init "<project-dir>" \
      --host <detected-host> --delegation <native-subagent|cli-runner|orca-worker|auto> \
      --runner <runner> --design-cadence <upfront-all|per-feature> --milestone <slug> --concurrency <N>
-   ```
-   Initialize the milestone integration branch once:
-   ```bash
-   python3 <skill-dir>/scripts/milestone-git.py start --project-dir "<project-dir>" --milestone <slug> --base main
+   git add context/.orchestrator-state.json
+   git commit -m "chore: initialize SELCy orchestrator state"
    ```
 2. **Optional Hermes Kanban adapter:** only if `orch-state.py detect` reported `hermes_kanban_active: true`, also create one card per uncompleted feature spec (`Build <NN>: <feature name>`) following [hermes-kanban-backend.md](hermes-kanban-backend.md). Never reference or call `kanban_*` tools on non-Hermes agents.
 

@@ -75,7 +75,7 @@ This suite contains **fourteen skills**. Excluding `selcy-orchestrator` itself a
 
 ## Phase A: Bootstrap Orchestration (Once per Project)
 
-Read and run **[references/phase-a-bootstrap.md](references/phase-a-bootstrap.md)** once after `context/` is approved (`A0` bootstrap gate + brownfield rule → `A1` `orch-state.py init`, `wave-plan.py`, `milestone-git.py start`, role models, concurrency limit, `design cadence`, LAN preview server + dev seed credentials → `A2` report ready state; in Hermes mode exit for the dispatcher, in universal mode proceed straight to Stage 2 / Phase B).
+Read and run **[references/phase-a-bootstrap.md](references/phase-a-bootstrap.md)** once after `context/` is approved (`A0` bootstrap gate + brownfield rule → `A1` `wave-plan.py`, `milestone-git.py start`, `orch-state.py init` + commit state, role models, concurrency limit, `design cadence`, LAN preview server + dev seed credentials → `A2` report ready state; in Hermes mode exit for the dispatcher, in universal mode proceed straight to Stage 2 / Phase B).
 
 ## Phase B: Stateless Worker Loop (Per Wave & Per Feature)
 
@@ -125,7 +125,7 @@ Check **both** exit code and output text (reject 0-exit CLI usage dumps):
      --project-dir "<project-dir>" --milestone "<slug>" \
      --feature "<NN>" --branch "feat/<NN>-<feat-slug>" --worktree "../wt-<NN>" --defer-review
    ```
-   Merge conflicts abort cleanly and block immediately (`B4`). After each wave merges, run `@selcy-sync` and update state (`orch-state.py update --feature <NN> --status done`).
+   Merge conflicts abort cleanly and block immediately (`B4`). After each wave merges, run `@selcy-sync`, update state (`orch-state.py update --feature <NN> --status done`), and commit `context/.orchestrator-state.json` before the next `merge-feature`.
 2. **Mandatory Progressive Validation Packet (after EVERY merged feature/wave):** per [references/delegation-backends.md](references/delegation-backends.md#3-mandatory-progressive-validation-packet-after-every-feature-or-wave), automatically deliver:
    - Progress map + test/gate counts,
    - Live preview URL verified with `scripts/orch-state.py probe-preview --url <url>`,
@@ -133,7 +133,7 @@ Check **both** exit code and output text (reject 0-exit CLI usage dumps):
    - 2–4 plain-language *"What to look for and try"* steps with direct routes,
    - For UI features: `check-design-artifact.py --feature <NN> --verify-live-css <ui-src-dir>` parity result + side-by-side Prototype vs Live desktop (`1360x900`) and mobile (`390x844`) PNGs.
 3. **Consolidated milestone gate (once before PR into `main`):**
-   - **Distinct-model 4-lens + standing DoD review (`review:` ≠ `build:`):** delegate fresh session `@selcy-check review milestone <slug>` (production code + migrations first, stamping `Reviewer-Model:`, checking live render vs `-ref.html` frames on UI features).
+   - **Distinct-model 4-lens + standing DoD review (`review:` ≠ `build:`):** delegate fresh session `@selcy-check review milestone <slug>` (production code + migrations first, stamping `Reviewer-Model:`, checking live render vs `-ref.html` frames on UI features). Under **Mode B (`cli-runner`)**, fan out one `runner.py` call per lens (`Standards`, `Spec`, `Security`, `Tests`) instead of one monolithic session so large milestone diffs never hit `rc=124` timeouts, then run a short aggregator/probe pass to verify `blocks-close` claims and write `context/.reviews/milestone-<slug>.md`.
    - **Risk-triggered `@selcy-test`:** delegate fresh session on `<test-model>` only when builder tests miss a `testing-standards.md` critical invariant, the Tests lens flags a gap, or brownfield code changed.
    - **Deterministic security scan:** run `security-scan.py --write-check-md docs/CHECK.md`.
    - **Open milestone PR & STOP:** run `scripts/milestone-git.py finish --project-dir "<project-dir>" --milestone "<slug>" --features <list> --base main --tag [--open-pr]`. Report the PR URL and stop for human merge; never auto-merge into `main`.
