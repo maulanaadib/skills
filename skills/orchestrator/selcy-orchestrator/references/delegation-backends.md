@@ -37,6 +37,7 @@ Use when the active host exposes a subagent tool (Claude Code `Agent`, Antigravi
 
 ### Mode B: CLI Runner (`../scripts/runner.py` — Universal Cross-Agent / Cross-Model)
 Use when delegating across different CLIs or models (`opencode`, `claude`, `agy`, `codex`, `gemini`), when the host has no native subagent tool, or under Hermes autopilot. See [runners.md](runners.md) for the live capability matrix, flags, and Windows timeout cleanup.
+- **Per-lens fan-out for milestone reviews:** headless CLI reviewers do not always fan out native subagents reliably; on multi-feature milestone diffs, run **four focused `runner.py` lens calls** (`Standards`, `Spec`, `Security`, `Tests`) in parallel or sequentially using `selcy-check/references/review-personas.md`, followed by one short aggregator/probe pass writing `context/.reviews/milestone-<slug>.md` (avoiding single-session `rc=124` timeouts and multi-million cache-token churn).
 
 ### Mode C: Host Control-Plane Workers (Orca & T3 Code)
 - **Orca:** when running inside Orca and the engineer wants cross-agent orchestration (e.g., Claude Code building features while Codex reviews) or live worktree cards in Orca's UI, dispatch workers through Orca's orchestration layer while still enforcing `wave-plan.py`, `verify-gate.py`, and `milestone-git.py`.

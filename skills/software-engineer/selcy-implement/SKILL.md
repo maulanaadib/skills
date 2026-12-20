@@ -166,7 +166,10 @@ fixed pixel layout into fluid layout (flex/grid + the project's standard
 breakpoints) while keeping the token values and the DOM order. When a
 `-ref.html` exists, your handoff must include a compliance note: what
 followed the mockup, what deviated, and the reason for each deviation
-(write it to `docs/CHECK.md` or the feature's note file). The mockup frames
+(always write it to `docs/CHECK.md` — enforced mechanically by
+`verify-gate.py --mode post-build` whenever `design/<NN>-*-ref.html` exists,
+even if `## Touches` lists only UI source files; include the
+`check-design-artifact.py --verify-live-css` token-parity result). The mockup frames
 themselves may disagree with each other (a field drawn as an empty box in
 the desktop frame but a filled input in the mobile one); when they do, follow
 the frame the spec's `## Design Reference` names as authoritative, and
@@ -230,6 +233,7 @@ Run, in order:
 1. Every item in the spec's `## Check When Done`. Each is a claim about the built feature; verify it, do not assume it.
 2. Lint and typecheck.
 3. The test suite, if `testing-standards.md` requires tests for this feature.
+4. If `design/<NN>-*-ref.html` exists, run `check-design-artifact.py "<project-dir>" --feature <NN> --strict-tokens --verify-live-css <ui-src-dir>` and record the compliance note in `docs/CHECK.md` before committing (enforced by `verify-gate.py --mode post-build`).
 
 A red item is a stop condition, not a thing to commit around. Fix it before Step 6. If an item cannot pass because the spec itself is wrong, that is an owed decision: go back to Step 2, do not silently build something else.
 

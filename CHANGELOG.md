@@ -4,6 +4,16 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.4.2] - 2026-12-20
+
+### Fixed
+- **Phase A bootstrap command ordering (`selcy-orchestrator/references/phase-a-bootstrap.md`, `SKILL.md`):** run `milestone-git.py start` while the working tree is clean immediately after the seed commit (before `orch-state.py init`), then commit `context/.orchestrator-state.json` on `milestone/<slug>` (and after wave status updates) so `milestone-git.py` never fails on an untracked state file.
+- **Unambiguous `docs/CHECK.md` compliance note requirement (`selcy-implement/SKILL.md`, `selcy-sdd/templates/feature-spec.md`):** clarified that any feature with `design/<NN>-*-ref.html` must write its compliance note and `--verify-live-css` result to `docs/CHECK.md` during Step 4 (even when `## Touches` lists only UI source files), removing the stale *"or the feature's note file"* wording and advising against listing `docs/CHECK.md` in `## Touches` across parallel UI specs.
+- **Accurate `png_count` vs `live_png_count` reporting (`selcy-design/scripts/check-design-artifact.py`, `tools/test_scripts.py`):** always separate post-build live captures (`-live-`) from prototype screenshots using slug-aware segment matching (`is_live_screenshot`), preventing live captures from inflating `png_count`, masking missing prototype PNGs, reporting `live_png_count: 0` without `--check-live-screenshots`, or false-matching slugs like `delivery` or `live-feed`.
+
+### Changed
+- **Per-lens fan-out for headless CLI milestone reviews (`selcy-orchestrator/SKILL.md`, `references/delegation-backends.md`, `references/runners.md`):** codified dual-arm real-test findings (`arm-native` 4-lens parallel review vs `arm-cli` monolithic `900s` `rc=124` timeout with `2.03M` cache-read tokens) so Mode B (`cli-runner`) fans out four focused `runner.py` lens calls plus a short aggregator/probe pass instead of retrying a monolithic milestone review prompt.
+
 ## [2.4.1] - 2026-12-18
 
 ### Added

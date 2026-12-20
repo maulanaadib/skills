@@ -33,6 +33,7 @@ Treat `codex` and `gemini` as **unproven until the delegation probe (Prerequisit
 
 - **No title** (`agy`, `codex`, `gemini`): the session-drift check (B0) cannot find a build session by title. Rely on the card comment, which stores `session_id` the moment the run finishes or starts, and on `git log` for the feature's commits.
 - **Unknown session id**: if `session_id` is null after a run, do not invent one and do not resume with `--continue` (it picks the most recent session in the directory, which may belong to another feature). Re-run the stage from its start; the build is safe to restart because `verify-gate.py` checks the tree, not the session.
+- **Monolithic CLI review timeout (`rc=124`)**: if a single headless `runner.py` invocation for `/selcy-check review milestone <slug>` times out (`rc=124`) or balloons cache reads, do **not** retry the same monolithic prompt. Fan out four focused per-lens `runner.py` calls (`Standards`, `Spec`, `Security`, `Tests`) scoped to the production diff (`':!test/**' ':!tests/**' ':!context/**'`) plus one short aggregator/probe pass that verifies `blocks-close` claims and writes `context/.reviews/milestone-<slug>.md`.
 - **No USD cost field** (`agy`, `codex`, `gemini`, or custom `opencode` providers reporting `cost: 0`): report token counts from `usage` and note that USD cost is unavailable.
 
 ## Permissions are the engineer's decision

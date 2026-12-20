@@ -57,6 +57,18 @@ VALID_BACKENDS = (
 SELF_CONTAINED_BACKENDS = ("static-html-fallback", "impeccable-prototype")
 RETIRED_BACKENDS = ("pen", "pen.dev")
 MAX_PROTOTYPE_BYTES_WARN = 30 * 1024
+LIVE_PNG_RE = re.compile(r"(?:^|-)live(?:-|$)", re.I)
+
+
+def is_live_screenshot(path: pathlib.Path, note_stem: str) -> bool:
+    """Distinguish post-build live captures (e.g. NN-slug-live-desktop.png) from prototype PNGs."""
+    stem = path.stem
+    if stem.lower() == note_stem.lower():
+        return False
+    prefix = f"{note_stem}-"
+    if stem.lower().startswith(prefix.lower()):
+        return bool(LIVE_PNG_RE.search(stem[len(prefix):]))
+    return bool(LIVE_PNG_RE.search(stem))
 
 DEMO_JS_RE = re.compile(r"\b(?:alert|prompt|confirm)\s*\(", re.I)
 
@@ -810,8 +822,10 @@ def main() -> int:
             f"Feature {nn} names 390px mobile breakpoint with a single -ref.html containing no @media query"
         )
 
-    # 6. Screenshot presence check
-    pngs = sorted(design_dir.glob(f"{nn}-*.png")) if design_dir.is_dir() else []
+    # 6. Screenshot presence check (separate prototype PNGs from post-build live captures)
+    all_pngs = sorted(design_dir.glob(f"{nn}-*.png")) if design_dir.is_dir() else []
+    live_pngs = [p for p in all_pngs if is_live_screenshot(p, note_path.stem)]
+    pngs = [p for p in all_pngs if p not in live_pngs]
     screenshots_disclosed_skipped = bool(re.search(r"screenshots?\s+skipped", note_text, re.I))
     if not pngs:
         if screenshots_disclosed_skipped:
@@ -839,13 +853,10 @@ def main() -> int:
         )
         violations.extend(live_viols)
 
-    live_pngs: list[pathlib.Path] = []
-    if args.check_live_screenshots:
-        live_pngs = sorted(design_dir.glob(f"{nn}-*live*.png")) if design_dir.is_dir() else []
-        if not live_pngs:
-            errors.append(
-                f"Missing live app screenshot(s) matching design/{nn}-*live*.png for side-by-side Prototype-vs-Live verification"
-            )
+    if args.check_live_screenshots and not live_pngs:
+        errors.append(
+            f"Missing live app screenshot(s) matching design/{nn}-*live*.png for side-by-side Prototype-vs-Live verification"
+        )
 
     for v in violations:
         errors.append(f"[{v['rule']}] {pathlib.Path(v['file']).name}: {v['detail']}")
