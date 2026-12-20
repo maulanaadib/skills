@@ -4,6 +4,11 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.4.3] - 2026-12-20
+
+### Added
+- **Optional versioned-docs check during Stage 3 stack recommendations (`selcy-sdd/interview-guide.md`):** added guidance under *How to recommend a stack honestly* to optionally check Context7 MCP or official versioned documentation (when available on the host, never mandatory) before recommending fast-moving frameworks, ORMs, or auth SDKs, and record the chosen major version in `context/architecture-context.md`.
+
 ## [2.4.2] - 2026-12-20
 
 ### Fixed

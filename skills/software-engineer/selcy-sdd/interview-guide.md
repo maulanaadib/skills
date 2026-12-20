@@ -114,6 +114,8 @@ Three rules, in order:
 
 **When the engineer does not know the options:** do not shrink the panel to one option and do not drop the tradeoffs. Give the recommendation, state what it gives up, and add one line on what kind of project would suit the other option instead. That is how an engineer learns to compare without the interview becoming a lecture.
 
+**Verify fast-moving stack picks when doc tools are available:** before recommending a framework, ORM, auth SDK, or tooling package whose API or major version shifts frequently, optionally check Context7 MCP or official versioned documentation (when available on the host — never require an MCP) to confirm the current active release, built-in features, and deprecation status, then record the chosen major version in `context/architecture-context.md`. This complements (and never replaces) `/selcy-implement`'s local lockfile/type verification once packages are installed.
+
 ## Stage 3b: Architecture shape (1 round)
 
 The system shape, decided once so no feature spec reinvents it.
