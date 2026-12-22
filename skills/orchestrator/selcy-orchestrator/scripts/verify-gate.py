@@ -232,6 +232,107 @@ def check_committed_contract_deletions(
         )
 
 
+def check_committed_context_modifications(
+    project_dir: pathlib.Path,
+    spec_path: pathlib.Path | None,
+    nn: str,
+    claimed_commit: str | None,
+    warnings: list[str],
+) -> None:
+    """Warn when committed edits touch standing context/ files outside ## Touches / ## Blast Radius."""
+    rev_specs: list[str] = []
+    rc_br, cur_branch = run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")
+    if rc_br == 0 and cur_branch not in ("main", "master", "HEAD"):
+        for base_ref in ("main", "master"):
+            rc_mb, mb = run_git(project_dir, "merge-base", base_ref, "HEAD")
+            if rc_mb == 0 and mb.strip():
+                rev_specs.append(f"{mb.strip()}..HEAD")
+                break
+    if not rev_specs:
+        rc_p, _ = run_git(project_dir, "rev-parse", "--verify", "HEAD~1")
+        if rc_p == 0:
+            rev_specs.append("HEAD~1..HEAD")
+    if claimed_commit:
+        rc_cp, _ = run_git(project_dir, "rev-parse", "--verify", f"{claimed_commit}~1")
+        if rc_cp == 0:
+            rev_specs.append(f"{claimed_commit}~1..{claimed_commit}")
+
+    spec_sections = (
+        parse_sections(spec_path.read_text(encoding="utf-8", errors="replace"))
+        if spec_path and spec_path.is_file()
+        else {}
+    )
+    auth_blob = (
+        spec_sections.get("Touches", "") + "\n" + spec_sections.get("Blast Radius", "")
+    ).replace("\\", "/").lower()
+
+    exempt_exact = {
+        "context/progress-tracker.md",
+        "context/.orchestrator-state.json",
+        "context/.sdd-state.md",
+        "context/debt.md",
+        "context/debug-log.md",
+    }
+    exempt_prefixes = ("context/.reviews/", "context/status/", f"context/feature-specs/{nn}-")
+
+    flagged: set[str] = set()
+    seen: set[str] = set()
+    for rev_spec in rev_specs:
+        if rev_spec in seen:
+            continue
+        seen.add(rev_spec)
+        rc_d, out = run_git(
+            project_dir, "-c", "core.quotepath=false",
+            "diff", "--name-status", rev_spec, "--", "context",
+        )
+        if rc_d != 0 or not out:
+            continue
+        for ln in out.splitlines():
+            parts = ln.split("\t")
+            if len(parts) < 2:
+                continue
+            status = parts[0].strip()
+            if status.startswith("A"):
+                continue
+            for raw_p in parts[1:]:
+                rel = raw_p.replace("\\", "/").strip().strip('"')
+                if not rel or rel in exempt_exact or any(rel.startswith(px) for px in exempt_prefixes):
+                    continue
+                base_name = pathlib.PurePosixPath(rel).name.lower()
+                if rel.lower() in auth_blob or (rel.startswith("context/") and base_name in auth_blob):
+                    continue
+                flagged.add(rel)
+
+    if flagged:
+        ordered = sorted(flagged)
+        preview = ", ".join(ordered[:6])
+        more = f" (+{len(ordered) - 6} more)" if len(ordered) > 6 else ""
+        warnings.append(
+            f"Committed context/ contract change outside ## Touches / ## Blast Radius: {preview}{more} "
+            "— confirm edit was authorized or record it in the spec"
+        )
+
+
+def parse_touches_paths(spec_path: pathlib.Path) -> list[str]:
+    sections = parse_sections(spec_path.read_text(encoding="utf-8", errors="replace"))
+    body = re.sub(r"<!--.*?-->", "", sections.get("Touches", ""), flags=re.S).strip()
+    if not body or body.lower() in ("none", "none.", "n/a"):
+        return []
+    paths: list[str] = []
+    for ln in body.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        bt = re.findall(r"`([^`]+)`", s)
+        candidates = bt if bt else re.split(r"[,\s]+", re.sub(r"^[-*]\s*", "", s).split("—")[0].split(" - ")[0].strip())
+        for tok in candidates:
+            norm = tok.strip().replace("\\", "/").lstrip("./")
+            norm = re.sub(r"\*+$", "", norm).strip()
+            if norm and ("/" in norm or "." in norm):
+                paths.append(norm)
+    return sorted(set(paths))
+
+
 def run_git(project_dir: pathlib.Path, *args: str) -> tuple[int, str]:
     try:
         proc = subprocess.run(
@@ -586,10 +687,41 @@ def find_unresolved_blockers(rev_text: str) -> list[str]:
     return unresolved
 
 
-def extract_build_model(sections: dict[str, str]) -> str | None:
+MODEL_PLACEHOLDER_TOKEN_RE = re.compile(
+    r"(?:^<[^>]+>$|\bhost[- ]assigned\b|\bsubagent\b|\bplaceholder\b|"
+    r"^(?:default|auto|tbd|todo|unknown|n/?a|none|same|self|selcy[- ](?:builder|reviewer|designer|scout)|builder|reviewer)$)",
+    re.I,
+)
+
+
+def extract_role_model_entry(sections: dict[str, str], role: str) -> tuple[str | None, str | None]:
+    """Return (raw_value, first_id_token) for '<role>:' inside '## Models'."""
     models_body = sections.get("Models", "")
-    m = re.search(r"^\s*(?:[-*]\s*)?build\s*:\s*`?([^\s`]+)`?", models_body, re.MULTILINE | re.IGNORECASE)
-    return m.group(1).strip() if m else None
+    m = re.search(rf"^\s*(?:[-*]\s*)?{re.escape(role)}\s*:\s*(.+?)\s*$", models_body, re.MULTILINE | re.IGNORECASE)
+    if not m:
+        return None, None
+    raw = re.split(r"\s+(?:—|--)\s+", m.group(1).strip())[0].strip()
+    if not raw:
+        return "", None
+    tok = raw.split()[0].strip("`")
+    return raw, tok or None
+
+
+def is_placeholder_model(raw: str | None) -> bool:
+    if raw is None or not raw.strip():
+        return True
+    cleaned = raw.strip().strip("`")
+    return bool(MODEL_PLACEHOLDER_TOKEN_RE.search(cleaned))
+
+
+def extract_build_model(sections: dict[str, str]) -> str | None:
+    raw, tok = extract_role_model_entry(sections, "build")
+    return None if is_placeholder_model(raw) else tok
+
+
+def extract_review_model(sections: dict[str, str]) -> str | None:
+    raw, tok = extract_role_model_entry(sections, "review")
+    return None if is_placeholder_model(raw) else tok
 
 
 def check_definition_of_done(
@@ -601,6 +733,7 @@ def check_definition_of_done(
     review_scope: str = "feature",
     milestone: str | None = None,
     build_model: str | None = None,
+    review_model: str | None = None,
     allow_same_model_review: bool = False,
 ) -> None:
     """Standing Definition of Done + review blocker/provenance gates.
@@ -686,6 +819,20 @@ def check_definition_of_done(
                 errors.append(
                     f"DoD gate: review authored by build model '{build_model}' — fresh-eyes review requires a different model (pass --allow-same-model-review only for explicit single-model tests)"
                 )
+        elif review_model:
+            mismatched = [rm for rm in reviewer_models if rm.lower() != review_model.lower()]
+            if mismatched:
+                errors.append(
+                    f"Review provenance mismatch: Reviewer-Model '{mismatched[0]}' does not match pinned review: model '{review_model}' "
+                    "in progress-tracker.md '## Models' — verify the actual reviewer session model and fix the header or update ## Models"
+                )
+    elif review_model and reviewer_models:
+        mismatched = [rm for rm in reviewer_models if rm.lower() != review_model.lower()]
+        if mismatched:
+            errors.append(
+                f"Review provenance mismatch: Reviewer-Model '{mismatched[0]}' does not match pinned review: model '{review_model}' "
+                "in progress-tracker.md '## Models' — verify the actual reviewer session model and fix the header or update ## Models"
+            )
     if not items:
         unanswered_br = len(CHECKBOX_OPEN_RE.findall(block))
         if unanswered_br:
@@ -796,12 +943,42 @@ def main() -> int:
                             f"Feature {nn} spec is marked stale in Session Notes: {line.strip()}"
                         )
 
-                # Models check
-                models_sec = sections.get("Models", "")
-                m_build = re.search(r"build:\s*([^\n—]+)", models_sec, re.I)
-                if not m_build or not m_build.group(1).strip() or "<model" in m_build.group(1).lower():
+                # Models check (hard-enforce pinned exact build:/review: model IDs in pre-build)
+                raw_build, tok_build = extract_role_model_entry(sections, "build")
+                if raw_build is None or is_placeholder_model(raw_build):
+                    shown = repr(raw_build) if raw_build is not None else "missing"
+                    errors.append(
+                        f"Models gate: progress-tracker.md '## Models' requires an exact pinned build: model ID (got {shown}) — "
+                        "never leave blank or use prose placeholders like 'host-assigned model'"
+                    )
+                raw_review, tok_review = extract_role_model_entry(sections, "review")
+                if raw_review is None or not raw_review.strip():
                     warnings.append(
-                        "progress-tracker.md '## Models' has no recorded build: model yet (ask engineer before first delegation)"
+                        "progress-tracker.md '## Models' has no pinned review: model yet (required before milestone review)"
+                    )
+                elif is_placeholder_model(raw_review):
+                    errors.append(
+                        f"Models gate: progress-tracker.md '## Models' review: must be an exact model ID (got {raw_review!r}) — "
+                        "never use prose placeholders"
+                    )
+                elif tok_build and tok_review and not is_placeholder_model(raw_build) and tok_build.lower() == tok_review.lower():
+                    errors.append(
+                        f"Models gate: progress-tracker.md '## Models' pins the same model '{tok_build}' for both build: and review: "
+                        "— review: must be a different model"
+                    )
+
+                # Blast-radius sizing warning (advisory; encourages splitting oversized specs before delegation)
+                touches_paths = parse_touches_paths(spec_path)
+                non_meta_areas = {
+                    p.split("/", 1)[0]
+                    for p in touches_paths
+                    if "/" in p and p.split("/", 1)[0] not in ("context", "docs", "design")
+                }
+                if len(touches_paths) > 15 or len(non_meta_areas) >= 4:
+                    warnings.append(
+                        f"Blast-radius check: {spec_path.name} lists {len(touches_paths)} path(s) across "
+                        f"{len(non_meta_areas)} top-level area(s) ({', '.join(sorted(non_meta_areas)) or 'root'}) — "
+                        "consider splitting into atomic lettered specs before delegating"
                     )
 
                 # Pre-build Design Reference gate (supports both per-feature and upfront-all cadence)
@@ -890,6 +1067,7 @@ def main() -> int:
                             )
 
                     check_committed_contract_deletions(project_dir, nn, args.claimed_commit, errors)
+                    check_committed_context_modifications(project_dir, spec_path, nn, args.claimed_commit, warnings)
 
                     if args.expected_branch:
                         rc_br, cur_branch = run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")
@@ -929,6 +1107,7 @@ def main() -> int:
                     review_scope=args.review_scope,
                     milestone=args.milestone,
                     build_model=extract_build_model(sections),
+                    review_model=extract_review_model(sections),
                     allow_same_model_review=args.allow_same_model_review,
                 )
 

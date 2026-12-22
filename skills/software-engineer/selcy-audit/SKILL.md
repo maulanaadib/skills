@@ -67,6 +67,7 @@ What to read, and what each one settles:
 | `Dockerfile`, `compose` files, deploy configs | Hosting target, the service topology, and the env var list. |
 | `.env.example`, `.env.sample`, `docker-compose` env blocks | The env var table, from the names the project already uses. |
 | `README`, existing `AGENTS.md`, `CONTRIBUTING`, comments at the top of key files | Conventions the engineer already wrote down. Trust these over your inference, and quote them. |
+| `git ls-files` (tracked hygiene check) | Tracked vendor/build directories (`node_modules/`, `.next/`, `dist/`, `build/`, `out/`, `.venv/`, `target/`, `__pycache__/`) or oversized generated binaries that bloat diffs and should be cleaned in a dedicated pre-change commit. |
 | `git log` | What is actually being worked on, and the commit convention the repo already follows. |
 
 Dispatch sub-agents for the heavy reading. A large codebase is more than one context window; each survey is a self-contained question with a written answer, which is exactly what a sub-agent is for. Do not block on a survey that is still running: note it as unsettled and keep reading what you can.
@@ -150,11 +151,12 @@ Keep it short. It is a handoff, not an assessment of the codebase.
 
 Used when a bundle exists and you want to know whether it still matches the code. Writes nothing.
 
-For each file in the bundle, read it, then read the code it describes. Report only disagreements, in three categories:
+For each file in the bundle, read it, then read the code it describes. Also run a read-only **repository hygiene** check (`git ls-files`) for tracked vendor/build directories (`node_modules/`, `.next/`, `dist/`, `build/`, `out/`, `.venv/`, `target/`, `__pycache__/`) or oversized generated binaries so cleanup happens as a dedicated pre-change commit instead of bloating a feature diff. Report only disagreements and hygiene hits, in four categories:
 
 - **Stale**: the bundle names something the code no longer has. A dependency that was removed, a table that was dropped, a route that was deleted, an env var that is no longer read.
 - **Missing**: the code has something the bundle never recorded. A new module, a new table, a new env var, a new service in the compose file.
 - **Wrong**: both name it, but they disagree. The bundle says the error shape is one thing and the routes return another.
+- **Hygiene**: tracked vendor/build-artifact paths that should be untracked and gitignored in a standalone commit before feature work begins.
 
 For each: the file and line in the bundle, the file and line in the code, and the recommended fix, which is almost always `/selcy-sync` for a drift in a standards file, or `/selcy-sdd specs <feature>` for a spec that no longer matches.
 

@@ -26,7 +26,7 @@ Present the detected host, state backend, installed runners, and current pipelin
 Whichever delegation mode the host uses, **four invariants never relax**:
 1. **Worktree isolation:** every feature build executes in its own worktree (`../wt-<NN>` on `feat/<NN>-<slug>`) created by `../scripts/milestone-git.py feature-worktree`.
 2. **Pointer-only prompt:** send only the worktree path and the skill invocation (`/selcy-implement <NN>`, `/selcy-debug`, `/selcy-check review milestone <slug>`, or `/selcy-test <NN>`) — never paraphrase the spec or bypass `@selcy-implement`'s input-coverage gate.
-3. **Distinct review model:** `/selcy-check review` always runs in a **fresh context on a model different from `build:`** (verified mechanically via `Reviewer-Model:` in `verify-gate.py`).
+3. **Distinct review model:** `/selcy-check review` always runs in a **fresh context on a model different from `build:`** (verified mechanically via `Reviewer-Model:` against `## Models` in `verify-gate.py`). Never hardcode literal model IDs inside wrapper agent prompts (such as OpenCode `selcy.md`); read the active reviewer session/config's exact model ID dynamically.
 4. **Zero-token gate verification:** exit `0` from any subagent or CLI worker is only a claim until `verify-gate.py --mode post-build` passes.
 
 ### Mode A: Native Host Subagents (Fastest In-Session)

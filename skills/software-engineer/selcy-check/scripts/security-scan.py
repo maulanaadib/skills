@@ -7,6 +7,7 @@ automatically wraps installed ecosystem auditors (npm audit, pnpm audit, pip-aud
 osv-scanner, cargo audit, gitleaks) when available on PATH.
 
 Never prints raw secret values — every matched secret is replaced with <REDACTED>.
+Intentional doc examples or synthetic test fixtures can carry an inline `selcy-ignore-secret` marker.
 
 Usage:
     python3 scripts/security-scan.py <project-dir> [--skip-dep-audit] [--builtin-only]
@@ -173,8 +174,15 @@ def check_tracked_env_files(project_dir: pathlib.Path) -> tuple[list[str], list[
             if p.returncode == 0:
                 for rel in p.stdout.splitlines():
                     name = pathlib.PurePosixPath(rel).name.lower()
-                    if (name == ".env" or name.startswith(".env.")) and not is_example_file(pathlib.Path(name)):
+                    if is_example_file(pathlib.Path(name)):
+                        continue
+                    if name == ".env" or name.startswith(".env."):
                         tracked.append(rel)
+                    elif name.endswith(".env"):
+                        warnings.append(
+                            f"Tracked non-standard env file '{rel}' — confirm it holds only non-production test values "
+                            "(or replace secrets with env placeholders / inline 'selcy-ignore-secret')"
+                        )
         except (OSError, subprocess.TimeoutExpired):
             pass
 

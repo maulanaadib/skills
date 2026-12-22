@@ -11,7 +11,7 @@
 
 ## Touches
 
-<!-- Disjoint files/directories this change edits or creates (used by scripts/wave-plan.py for overlap-safe parallel dispatch). -->
+<!-- Disjoint files/directories this change edits or creates (used by scripts/wave-plan.py for overlap-safe parallel dispatch). Split into lettered specs (NNa/NNb) if blast radius exceeds ~15 files, >1 module/route-group rewrite, or mixes schema/seed + UI deletion + E2E overhaul. Include any authorized context/*.md standards files here or in ## Blast Radius. -->
 <TOUCHED_PATHS_LIST>
 
 ## Depends-On

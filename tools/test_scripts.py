@@ -608,6 +608,98 @@ class TestVerifyGate(unittest.TestCase):
                 errs_br,
             )
 
+    def test_v244_models_gate_reviewer_mismatch_blast_radius_and_committed_context(self) -> None:
+        """v2.4.4 gates: reject placeholder/same ## Models, catch Reviewer-Model mismatch, warn on blast radius and committed context/ edits."""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, dod_items=1)
+            (root / "context" / "security-standards.md").write_text("# Security\n\nRule 1.\n", encoding="utf-8")
+            (root / "context" / "architecture-context.md").write_text("# Arch\n\nRule 1.\n", encoding="utf-8")
+            (root / "context" / "feature-specs" / "01-auth.md").write_text(
+                "# 01 Auth\n\n## Goal\n\nLogin.\n\n## Touches\n\n"
+                "- `src/auth/`\n- `app/login/`\n- `lib/session/`\n- `tests/auth/`\n\n"
+                "## Blast Radius\n\n### BR-1\n\nUpdates `context/security-standards.md`.\n\n"
+                "## Check When Done\n\n- `npm test`\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                root,
+                models="build: selcy-builder subagent (host-assigned model)\nreview: omniroute/claude-code-v4.1-flash\n",
+                extra_manifest="_`context/security-standards.md` — exists — `/selcy-sdd`_\n_`context/architecture-context.md` — exists — `/selcy-sdd`_",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "chore: seed v244")
+
+            # 1. Placeholder build: fails pre-build
+            p_ph = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "01")
+            self.assertEqual(p_ph.returncode, 1)
+            self.assertTrue(any("Models gate" in e and "build:" in e for e in json.loads(p_ph.stdout)["errors"]), p_ph.stdout)
+
+            # 2. Same build:/review: fails pre-build
+            write_tracker(
+                root,
+                models="build: omniroute/claude-code-v4.1-flash\nreview: omniroute/claude-code-v4.1-flash\n",
+                extra_manifest="_`context/security-standards.md` — exists — `/selcy-sdd`_\n_`context/architecture-context.md` — exists — `/selcy-sdd`_",
+            )
+            p_same = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "01")
+            self.assertEqual(p_same.returncode, 1)
+            self.assertTrue(any("same model" in e.lower() for e in json.loads(p_same.stdout)["errors"]), p_same.stdout)
+
+            # 3. Valid distinct models (including hyphenated ID containing 'auto') pass pre-build with blast-radius WARN
+            write_tracker(
+                root,
+                models="build: omniroute/claude-auto-v2\nreview: omniroute/claude-g5.3-flash\n",
+                extra_manifest="_`context/security-standards.md` — exists — `/selcy-sdd`_\n_`context/architecture-context.md` — exists — `/selcy-sdd`_",
+            )
+            p_ok = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "01")
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout)
+            warns = json.loads(p_ok.stdout)["warnings"]
+            self.assertTrue(any("Blast-radius check" in w and "4 top-level" in w for w in warns), warns)
+
+            # 4. post-build catches Reviewer-Model mismatch against pinned review:
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "chore: pin models")
+            git(root, "checkout", "-b", "feat/01-auth")
+            (root / "context" / ".reviews").mkdir(parents=True)
+            rev = root / "context" / ".reviews" / "01-auth.md"
+            rev.write_text(
+                "Reviewer-Model: omniroute/stale-wrong-model\n\n"
+                "## Definition of Done\n\n- [x] Standing item 1\n",
+                encoding="utf-8",
+            )
+            (root / "context" / "security-standards.md").write_text("# Security\n\nRule 1 + BR-1.\n", encoding="utf-8")
+            (root / "context" / "architecture-context.md").write_text("# Arch\n\nUnauthorized edit.\n", encoding="utf-8")
+            write_tracker(
+                root,
+                completed="- `01-auth` — done",
+                models="build: omniroute/claude-auto-v2\nreview: omniroute/claude-g5.3-flash\n",
+                extra_manifest="_`context/security-standards.md` — exists — `/selcy-sdd`_\n_`context/architecture-context.md` — exists — `/selcy-sdd`_\n_`context/.reviews/` — exists — `/selcy-check review`_",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "feat(01): auth with edits")
+            git(root, "tag", "feat-01")
+
+            p_mm = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
+            self.assertEqual(p_mm.returncode, 1)
+            d_mm = json.loads(p_mm.stdout)
+            self.assertTrue(any("Review provenance mismatch" in e for e in d_mm["errors"]), d_mm["errors"])
+            # Authorized security-standards.md (in Blast Radius) must NOT warn; unauthorized architecture-context.md MUST warn
+            ctx_warns = [w for w in d_mm["warnings"] if "Committed context/ contract change" in w]
+            self.assertTrue(ctx_warns, d_mm["warnings"])
+            self.assertIn("architecture-context.md", ctx_warns[0])
+            self.assertNotIn("security-standards.md", ctx_warns[0])
+
+            # Fix Reviewer-Model stamp to match pinned review: -> exit 0
+            rev.write_text(
+                "Reviewer-Model: omniroute/claude-g5.3-flash\n\n"
+                "## Definition of Done\n\n- [x] Standing item 1\n",
+                encoding="utf-8",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "docs(01): fix reviewer model stamp")
+            p_pass = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
+            self.assertEqual(p_pass.returncode, 0, p_pass.stdout)
+
 
 class TestWavePlan(unittest.TestCase):
     def test_parallel_disjoint_issues_overlap_serialization_and_pending_only(self) -> None:
@@ -1018,6 +1110,41 @@ class TestMilestoneGit(unittest.TestCase):
             self.assertEqual(bc_doc["findings_by_severity"]["should fix"], 1)
             self.assertEqual((bc_doc["dod_answered"], bc_doc["dod_unanswered"]), (2, 0))
 
+    def test_finish_reports_missing_feature_tags(self) -> None:
+        """v2.4.4: milestone-git finish reports missing feat-<NN> tags without failing legacy repos."""
+        with tempfile.TemporaryDirectory() as td:
+            base_dir = pathlib.Path(td)
+            repo = base_dir / "app"
+            repo.mkdir()
+            write_min_project(repo, dod_items=1)
+            (repo / "src").mkdir()
+            (repo / "src" / "a.txt").write_text("base\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "chore: seed")
+
+            run_py(MILESTONE_GIT_PY, "start", "--project-dir", str(repo), "--milestone", "m-tag")
+            (repo / "context" / ".reviews").mkdir(parents=True, exist_ok=True)
+            (repo / "context" / ".reviews" / "milestone-m-tag.md").write_text(
+                "Reviewer-Model: gemini-pro\n\n## Definition of Done\n\n- [x] Standing item 1\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                repo,
+                completed="- `01-auth` — done",
+                extra_manifest="_`context/.reviews/` — exists — `/selcy-check review`_",
+            )
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "feat(01): done without tag")
+
+            p = run_py(
+                MILESTONE_GIT_PY, "finish",
+                "--project-dir", str(repo), "--milestone", "m-tag", "--features", "01", "--base", "main",
+            )
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            doc = json.loads(p.stdout)
+            self.assertEqual(doc["missing_feature_tags"], ["01"])
+            self.assertTrue(any("feat-01" in w for w in doc["warnings"]), doc["warnings"])
+
 
 class TestSecurityScan(unittest.TestCase):
     def test_clean_repo_passes_and_ignores_example_files(self) -> None:
@@ -1071,6 +1198,23 @@ class TestSecurityScan(unittest.TestCase):
             self.assertIn("<REDACTED>", check_text)
             self.assertNotIn(fake_aws, check_text)
             self.assertNotIn(fake_jwt, check_text)
+
+    def test_warns_tracked_non_dot_env_file(self) -> None:
+        """v2.4.4: tracked *.env files (like tests/test.env) emit a warning even when not named '.env'."""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            init_git_repo(root)
+            (root / ".gitignore").write_text(".env\n.env.*\n", encoding="utf-8")
+            (root / "tests").mkdir()
+            (root / "tests" / "test.env").write_text("PORT=3001\n", encoding="utf-8")
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "chore: test env")
+
+            p = run_py(SECURITY_SCAN_PY, td, "--skip-dep-audit", "--builtin-only")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            doc = json.loads(p.stdout)
+            self.assertEqual(doc["tracked_env_files"], [])
+            self.assertTrue(any("tests/test.env" in w for w in doc["warnings"]), doc["warnings"])
 
 
 class TestGenerateCI(unittest.TestCase):
