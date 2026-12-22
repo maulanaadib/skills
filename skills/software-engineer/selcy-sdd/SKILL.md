@@ -343,10 +343,17 @@ For each surface the change touches, check it against every bundle file and ever
 
 ### Step 3: Write the change spec
 
-One file, `context/feature-specs/NN-change-<kebab-name.md>`, using `templates/change-spec.md`. It carries everything a feature spec carries — the minimum density floor from Step 2 above applies, including `## Scope Limits` with at least one deferred item — plus two sections a change owns and a feature does not:
+**Enforce atomic split / blast-radius limits before writing.** Just like greenfield Step 4, an oversized change spec turns into a multi-hour debug marathon. Split the change into lettered atomic change specs (`NNa-change-<part>.md`, `NNb-change-<part>.md`, `NNc-change-<part>.md` — disjoint `## Touches`, explicit `## Depends-On`, never renumbering existing specs) whenever **any** trigger fires:
+
+- **More than one module or route-group deletion/rewrite** (e.g., removing `/admin/*`, rewriting `/onboarding`, and adding `/users` in the same spec).
+- **Estimated blast radius `> ~15` files** (excluding vendored artifacts and lockfiles) or spanning `>= 4` top-level code directories.
+- **Mixes schema/seed rewrites + major UI deletion/addition + E2E overhaul** in a single worker run.
+- **`> 8` `## Check When Done` items or `> 180` lines.**
+
+One file per atomic slice, `context/feature-specs/NN-change-<kebab-name.md>` (or `NNa-change-<kebab-name>.md`), using `templates/change-spec.md`. It carries everything a feature spec carries — the minimum density floor from Step 2 above applies, including `## Scope Limits` with at least one deferred item — plus two sections a change owns and a feature does not:
 
 - **`## What This Changes`** — per surface, the status quo and the new state. "The `/api/customers` endpoint currently returns X; after this change it returns Y." Written so the engineer can see the delta without diffing the code.
-- **`## Blast Radius`** — the items from Step 2, each with its Consequence, Solution, and Prevention.
+- **`## Blast Radius`** — the items from Step 2, each with its Consequence, Solution, and Prevention. List any `context/*.md` standards file this change intentionally updates here (or in `## Touches`) so `verify-gate.py` distinguishes authorized contract syncs from unintended drift.
 
 **`## Check When Done` must include at least one item that proves existing behavior still works.** A change spec that only verifies the new behavior has not proven the repo did not break. Name the existing surface and the behavior to observe on it. This is what lets `/selcy-check verify` catch a regression without any change to that skill.
 

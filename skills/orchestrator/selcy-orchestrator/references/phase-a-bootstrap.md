@@ -63,7 +63,7 @@ Run Phase A **once per project**, interactively, after the `context/` bundle is 
    > b. `2` — `(recommended)` two concurrent builds in isolated git worktrees
    > c. `3` — three concurrent builds (watch provider rate limits above this)
    > d. All ready features in the wave (uncapped — project accepts rate-limit risk)
-4. **Role models (`## Models` in `context/progress-tracker.md`):** ask the engineer once which models to use for **`build:`**, **`review:`** (must differ from `build:`), and **`test:`** (plus optional `build fallback:`). Leave any unanswered slot blank rather than guessing a harness default; Phase B blocks until the required role model is named.
+4. **Role models (`## Models` in `context/progress-tracker.md`):** ask the engineer once which **exact model IDs** to use for **`build:`**, **`review:`** (must differ from `build:`), and **`test:`** (plus optional `build fallback:`). Never write prose placeholders (such as `host-assigned model` or `selcy-builder subagent`) — `verify-gate.py --mode pre-build` rejects missing/placeholder `build:` and `review:` entries and verifies `Reviewer-Model:` against `review:`. Leave any unanswered slot blank until the engineer names it.
 
 ### Start the LAN Preview Server & Report Dev Seed Credentials
 

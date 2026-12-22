@@ -70,7 +70,7 @@ This suite contains **fourteen skills**. Excluding `selcy-orchestrator` itself a
 3. **Delegation backend verified once:**
    - For CLI runners (`opencode`, `claude`, `agy`, `codex`, `gemini`): run live probe `python3 <skill-dir>/scripts/runner.py <runner> spawn --project-dir "<project-dir>" --title "<prefix>-probe-ready" --prompt "echo ready"` and confirm `--skill selcy-sync` resolves as a real skill (never plain text). See [references/runners.md](references/runners.md).
    - For native host subagents or Orca workers: verify subagent worktree access and confirm how distinct-model review will run (native model switch or `scripts/runner.py` fallback).
-4. **Role models & cadence recorded** in `context/progress-tracker.md` (`## Models`: `runner:`, `build:`, `review:` ≠ `build:`, `test:`) and `context/ui-context.md` (`design cadence: upfront-all | per-feature` when UI features exist).
+4. **Role models & cadence recorded** in `context/progress-tracker.md` (`## Models`: `runner:`, exact pinned `build:` ID, `review:` ≠ `build:`, `test:` — never prose placeholders like `host-assigned model`) and `context/ui-context.md` (`design cadence: upfront-all | per-feature` when UI features exist).
 5. **Git repository initialized with seed commit:** `AGENTS.md`, `context/`, and `docs/prd.md` (if present) are committed in `git HEAD` (`chore: seed SELCy context bundle`) before `00-project-setup` or any worker runs (enforced mechanically by `verify-gate.py --mode bootstrap` and `--mode pre-build`; or degraded `--no-git` mode explicitly acknowledged by the engineer).
 
 ## Phase A: Bootstrap Orchestration (Once per Project)
@@ -135,8 +135,8 @@ Check **both** exit code and output text (reject 0-exit CLI usage dumps):
 3. **Consolidated milestone gate (once before PR into `main`):**
    - **Distinct-model 4-lens + standing DoD review (`review:` ≠ `build:`):** delegate fresh session `@selcy-check review milestone <slug>` (production code + migrations first, stamping `Reviewer-Model:`, checking live render vs `-ref.html` frames on UI features). Under **Mode B (`cli-runner`)**, fan out one `runner.py` call per lens (`Standards`, `Spec`, `Security`, `Tests`) instead of one monolithic session so large milestone diffs never hit `rc=124` timeouts, then run a short aggregator/probe pass to verify `blocks-close` claims and write `context/.reviews/milestone-<slug>.md`.
    - **Risk-triggered `@selcy-test`:** delegate fresh session on `<test-model>` only when builder tests miss a `testing-standards.md` critical invariant, the Tests lens flags a gap, or brownfield code changed.
-   - **Deterministic security scan:** run `security-scan.py --write-check-md docs/CHECK.md`.
-   - **Open milestone PR & STOP:** run `scripts/milestone-git.py finish --project-dir "<project-dir>" --milestone "<slug>" --features <list> --base main --tag [--open-pr]`. Report the PR URL and stop for human merge; never auto-merge into `main`.
+   - **Deterministic security scan & triage:** run `security-scan.py --write-check-md docs/CHECK.md` before `milestone-git.py finish`. Any `ok: false` hit must be fixed (real secret or tracked `.env`) or explicitly triaged as a non-production doc/test fixture (`selcy-ignore-secret` inline marker or documented disposition in `docs/CHECK.md` / `context/debt.md`).
+   - **Open milestone PR & STOP:** run `scripts/milestone-git.py finish --project-dir "<project-dir>" --milestone "<slug>" --features <list> --base main --tag [--open-pr]`. Verify `missing_feature_tags` in the JSON output (create any missing `feat-<NN>` tag or note why it was omitted). Report the PR URL and stop for human merge; never auto-merge into `main`.
 4. **Optional Stage 6 (after human merges PR):** ask once whether the engineer wants `/selcy-deploy ci` (GitHub Actions + CODEOWNERS) and/or `/selcy-deploy` (deployment preflight + `docs/DEPLOY.md`).
 
 ### B4. Block, Record Reason, and Route to Engineer
@@ -174,7 +174,8 @@ Before closing any feature, wave, or milestone:
 - [ ] `scripts/verify-gate.py --mode pre-build` and `--mode post-build` exited `0` (with `--review-scope milestone` enforced at `milestone-git.py finish`).
 - [ ] Every UI feature passed `check-design-artifact.py` (pre-build) and `--verify-live-css` token parity + side-by-side Prototype vs Live screenshots (post-build).
 - [ ] Progressive Validation Packet delivered after each merged feature/wave with probed preview URL, dev credentials, and plain-language verification steps.
-- [ ] Distinct-model review (`Reviewer-Model != build:`), `0` unresolved `blocks-close` findings, and answered `## Definition of Done` verified before PR creation; `main` was never auto-merged.
+- [ ] Exact model IDs pinned in `## Models`, distinct-model review (`Reviewer-Model == review:` and `!= build:`), `0` unresolved `blocks-close` findings, and answered `## Definition of Done` verified before PR creation; `main` was never auto-merged.
+- [ ] `security-scan.py` executed and triaged (zero unaddressed secrets/tracked `.env`) and `missing_feature_tags` checked in `milestone-git.py finish`.
 
 ## Portability
 

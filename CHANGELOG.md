@@ -4,6 +4,18 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.4.4] - 2026-12-22
+
+### Added
+- **Atomic split / blast-radius gate for `selcy-sdd` Change Mode (`selcy-sdd/SKILL.md`, `templates/change-spec.md`, `verify-gate.py`):** mirrored explicit split triggers inside `## Change mode` Step 3 (`> 1` module/route-group rewrite, `> ~15` files, mixing schema/seed + UI deletion + E2E overhaul, `> 8` `Check When Done` items, or `> 180` lines) and added an advisory blast-radius warning in `verify-gate.py --mode pre-build` when `## Touches` exceeds `15` paths or spans `>= 4` non-meta top-level directories.
+- **Committed `context/` contract-change warning (`verify-gate.py`):** `--mode post-build` now inspects committed modifications/deletions/renames under `context/` (exempting ledger/state/review files and the current feature spec) and warns on any standing contract change not named in `## Touches` or `## Blast Radius`.
+- **Tracked vendor/build-artifact hygiene check (`selcy-audit/SKILL.md`):** added `git ls-files` hygiene checks in Step 1 and Step 5 (`verify` mode) to catch tracked `node_modules/`, `.next/`, `dist/`, `build/`, `out/`, `.venv/`, `target/`, `__pycache__/`, and oversized generated binaries before feature diffs begin.
+- **Non-standard `*.env` warning & missing `feat-<NN>` tag surfacing (`security-scan.py`, `milestone-git.py`):** `security-scan.py` now warns on tracked `*.env` files (such as `tests/test.env`) and documents inline `selcy-ignore-secret` triage; `milestone-git.py finish` now emits `missing_feature_tags` and warnings when any completed feature lacks its `feat-<NN>`/`cp<NN>` tag.
+- **Regression tests (`tools/test_scripts.py`):** added `test_v244_models_gate_reviewer_mismatch_blast_radius_and_committed_context`, `test_finish_reports_missing_feature_tags`, and `test_warns_tracked_non_dot_env_file`.
+
+### Fixed
+- **Strict pinned `## Models` & `Reviewer-Model` provenance enforcement (`verify-gate.py`, `phase-a-bootstrap.md`, `delegation-backends.md`, `selcy-orchestrator/SKILL.md`, `milestone-workflow.md`):** `pre-build` now fails on missing, blank, prose-placeholder (e.g. `host-assigned model`, `selcy-builder subagent`), or identical `build:`/`review:` values, and `post-build` fails when `Reviewer-Model:` mismatches the pinned `review:` model ID in `progress-tracker.md`; clarified that wrapper agent prompts (e.g. OpenCode `selcy.md`) must never hardcode `Reviewer-Model:` and that milestone closeout runs and triages `security-scan.py` before `milestone-git.py finish`.
+
 ## [2.4.3] - 2026-12-20
 
 ### Added

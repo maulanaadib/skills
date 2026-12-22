@@ -534,6 +534,18 @@ def cmd_finish(a: argparse.Namespace) -> int:
         finally:
             pathlib.Path(tmp_body).unlink(missing_ok=True)
 
+    missing_tags: list[str] = []
+    for nn in features:
+        rc_t1, _, _ = git(cwd, "rev-parse", "--verify", f"refs/tags/feat-{nn}")
+        rc_t2, _, _ = git(cwd, "rev-parse", "--verify", f"refs/tags/cp{nn}")
+        if rc_t1 != 0 and rc_t2 != 0:
+            missing_tags.append(nn)
+    finish_warnings: list[str] = []
+    if missing_tags:
+        finish_warnings.append(
+            "Missing git tag(s) for feature(s): " + ", ".join(f"feat-{nn}" for nn in missing_tags)
+        )
+
     return emit({
         "ok": True,
         "action": "finish",
@@ -542,6 +554,8 @@ def cmd_finish(a: argparse.Namespace) -> int:
         "base": a.base,
         "commits_ahead": ahead,
         "features": features,
+        "missing_feature_tags": missing_tags,
+        "warnings": finish_warnings,
         "tag": tag_name,
         "local_only": not has_remote,
         "pr_title": pr_title,
