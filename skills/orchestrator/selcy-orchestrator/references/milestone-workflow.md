@@ -29,7 +29,7 @@ python3 <skill-dir>/scripts/milestone-git.py feature-worktree \
   --project-dir "<project-dir>" --milestone m1-auth --feature 01 --slug login
 ```
 
-Delegate `@selcy-implement 01` via [runner.py](../scripts/runner.py) inside the returned `worktree` path.
+Delegate `@selcy-implement 01` via [runner.py](../scripts/runner.py) inside the returned `worktree` path. If `/selcy-grill` + `/selcy-sync` updates any `context/` file while a worker is paused in `../wt-<NN>`, commit those `context/` changes on `milestone/<slug>` and sync/rebase `milestone/<slug>` into `../wt-<NN>` before resuming the worker so it never reads stale contracts.
 
 ### 3. Fast gate-checked fan-in merge into the milestone branch (Phase B3)
 
@@ -49,12 +49,14 @@ python3 <skill-dir>/scripts/milestone-git.py merge-feature \
 
 Once all features in the milestone are merged onto `milestone/m1-auth`, run the non-builder brakes **once** across the integrated branch (`main..milestone/m1-auth`):
 
-1. **Independent 4-lens + standing DoD review (`<review-model>` != `<build-model>`):** run `@selcy-check review milestone m1-auth` scoped to production code and migrations first (`git diff main..HEAD -- ':!test/**' ':!context/**'`, inspecting test files selectively under the Tests lens), writing `context/.reviews/milestone-m1-auth.md` with `Reviewer-Model: <review-model>`, ranked findings, and every `## Definition of Done` item answered, then commit it. Fix any `blocks close` findings via `@selcy-debug` before finishing.
+1. **Independent 4-lens + standing DoD review (`<review-model>` != `<build-model>`):** run `@selcy-check review milestone m1-auth` scoped to production code and migrations first (`git diff main..HEAD -- ':!test/**' ':!context/**'`, inspecting test files selectively under the Tests lens), writing `context/.reviews/milestone-m1-auth.md` with `Reviewer-Model: <review-model>`, ranked findings, and every `## Definition of Done` item answered, then commit it. Fix any `blocks close` findings via `@selcy-debug` before finishing — and for security `blocks close` fixes (auth, RBAC, IDOR, secrets, or injection), run a **targeted distinct-model reviewer re-pass** on the fix commit(s) before `finish`.
 2. **UI Live Token Parity & Visual Fidelity (for UI features):** run `check-design-artifact.py "<project-dir>" --feature <NN> --verify-live-css <ui-src-dir>` and verify side-by-side Prototype vs Live screenshots (`1360x900` & `390x844`) so implemented CSS/layout matches the approved `-ref.html` contract.
 3. **Risk-triggered independent tests (`<test-model>`):** run `@selcy-test` on `milestone/m1-auth` **only** when builder tests miss a `testing-standards.md` critical invariant (auth, money, permissions, migrations/jobs), when the Tests lens flags a coverage gap, or on brownfield `/selcy-sdd change` work — and commit any added test files. Skip redundant cold-context `@selcy-test` sessions when builder tests already pass and cover every critical invariant.
 4. **Deterministic security scan & triage:** run `security-scan.py --write-check-md docs/CHECK.md` (and fill the STRIDE table when touching auth/PII/money). If the scan exits `1` (`ok: false`), fix any real secret or tracked `.env` before finishing, or explicitly triage non-production doc examples / test fixtures (e.g. `selcy-ignore-secret` inline marker or disposition note in `docs/CHECK.md` / `context/debt.md`).
 
 ### 4. Finish the milestone and stop for human review
+
+Before running `finish`, update any stale `## Current Phase` / `## Current Goal` headers in `context/progress-tracker.md` so they reflect the completed milestone rather than earlier history, and commit.
 
 ```bash
 # With GitHub remote (`gh` installed): pushes milestone branch and opens PR

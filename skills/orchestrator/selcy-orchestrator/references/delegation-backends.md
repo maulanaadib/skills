@@ -50,7 +50,7 @@ Never close a feature or wave with only a dry status line ("feature 01 done"). A
 1. **Progress map & mechanical proof:**
    - Current milestone progress (e.g. `Milestone m1 — 2/5 features done: 00 done, 01 done, 02a next`), test pass count, and `verify-gate.py` result (`ok: true`).
 2. **Verified live preview URL & port:**
-   - Run `python3 <skill-dir>/scripts/orch-state.py probe-preview --url "<preview-url>"` first. If it fails, restart the preview server and re-probe; never report an unprobed or dead URL.
+   - Run `python3 <skill-dir>/scripts/orch-state.py probe-preview --url "<preview-url>"` first, and persist the URL right after the first passing probe with `python3 <skill-dir>/scripts/orch-state.py update "<project-dir>" --preview-url "<preview-url>"`. If it fails, restart the preview server and re-probe; never report an unprobed or dead URL.
 3. **Ready-to-use local dev credentials:**
    - Provide the local dev seed `email` and `password` (never production secrets) whenever an auth surface exists, or state plainly: *"No login required yet — auth is introduced in feature NN."*
 4. **"What to look for and try" (2–4 plain-language steps):**

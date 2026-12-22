@@ -4,6 +4,18 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-22
+
+### Added
+- **Spec branch-slug lint (`verify-gate.py`):** `--mode pre-build` now warns when a `feat/<NN>-...` branch named in `## Commit and Push` disagrees with the slug derived from the spec filename (non-blocking, skips `local-only` specs).
+- **Unresolved global `stale:` marker warning (`verify-gate.py`, `selcy-grill/SKILL.md`, `selcy-sync/SKILL.md`):** `--mode pre-build` now warns when `Session Notes` carries an unresolved global standards `stale:` line (e.g. `_stale: security-standards.md — ...`) written by `/selcy-grill` that lacks `[synced YYYY-MM-DD]`/`[resolved]`/`[cleared]`, without false-matching another feature's spec marker or relaxing hard `FAIL` on feature-specific `stale:` lines. `/selcy-sync` appends `[synced YYYY-MM-DD]` after checking it to preserve history.
+- **Worktree contract-sync rule on resume (`selcy-orchestrator/SKILL.md`, `references/milestone-workflow.md`):** mandates committing `/selcy-grill` + `/selcy-sync` updates to `context/` on `milestone/<slug>` and syncing/rebasing into `../wt-<NN>` before resuming a paused worker (`B1b`), and reminds engineers to route changes to already-implemented rules through `/selcy-sdd change`.
+- **Closeout, preview persistence, and scratch-script hygiene (`selcy-orchestrator/SKILL.md`, `references/milestone-workflow.md`, `references/delegation-backends.md`, `selcy-debug/SKILL.md`):** added reminders to persist `--preview-url` via `orch-state.py update` after the first passing `probe-preview`, write throwaway debug scripts under `/tmp` / `os.tmpdir()` instead of the repo root, run a targeted distinct-model reviewer re-pass on security `blocks-close` fix commits, and update stale `## Current Phase` / `## Current Goal` tracker headers on milestone rollover.
+- **Regression test (`tools/test_scripts.py`):** added `test_v250_branch_slug_lint_global_stale_and_dod_hint`.
+
+### Changed
+- **Legacy prose DoD warning (`verify-gate.py`):** expanded the `DoD gate skipped` warning with an actionable migration hint to convert prose items in `context/testing-standards.md` `## Definition of Done` to `- [ ]` checklist bullets.
+
 ## [2.4.4] - 2026-12-22
 
 ### Added
