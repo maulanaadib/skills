@@ -77,7 +77,8 @@ def init_git_repo(root: pathlib.Path) -> None:
 
 def write_tracker(root: pathlib.Path, *, completed: str = "", next_up: str = "- `01-auth`",
                   goal: str = "01-auth", models: str = "build: claude-sonnet\nreview: gemini-pro\n",
-                  design: str = "", extra_manifest: str = "") -> None:
+                  design: str = "", extra_manifest: str = "",
+                  session_notes: str = "- seeded for unit test") -> None:
     text = f"""# Progress Tracker
 
 ## Current Phase
@@ -114,7 +115,7 @@ None.
 
 ## Session Notes
 
-- seeded for unit test
+{session_notes}
 
 ## Context Bundle State
 
@@ -699,6 +700,84 @@ class TestVerifyGate(unittest.TestCase):
             git(root, "commit", "-m", "docs(01): fix reviewer model stamp")
             p_pass = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
             self.assertEqual(p_pass.returncode, 0, p_pass.stdout)
+
+    def test_v250_branch_slug_lint_global_stale_and_dod_hint(self) -> None:
+        """v2.5.0 gates: branch-slug lint WARN, unresolved global stale WARN (synced clears, feature NN still FAILs), and DoD prose migration hint."""
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            write_min_project(root, dod_items=0)
+            (root / "context" / "testing-standards.md").write_text(
+                "# Testing\n\n## Definition of Done\n\nAll tests pass and code is reviewed.\n",
+                encoding="utf-8",
+            )
+            (root / "context" / "feature-specs" / "01-change-single-company.md").write_text(
+                "# 01 Change Single Company\n\n## Goal\n\nSimplify org model.\n\n"
+                "## Commit and Push\n\nCommit on `feat/01-single-company` and tag `feat-01`.\n\n"
+                "## Check When Done\n\n- `npm test`\n",
+                encoding="utf-8",
+            )
+            # Remove default 01-auth.md created by write_min_project so 01 resolves unambiguously
+            default_spec = root / "context" / "feature-specs" / "01-auth.md"
+            if default_spec.exists():
+                default_spec.unlink()
+            write_tracker(
+                root,
+                session_notes=(
+                    "_stale: security-standards.md — void rule updated — /selcy-sync to recheck specs_\n"
+                    "_stale: 02-billing.md — tax rounding changed_"
+                ),
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "chore: seed v250")
+
+            # 1. Branch-slug mismatch + global unresolved stale WARN; 02-billing stale must NOT warn for 01
+            p1 = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "01")
+            self.assertEqual(p1.returncode, 0, p1.stdout)
+            warns1 = json.loads(p1.stdout)["warnings"]
+            self.assertTrue(any("Branch-slug check" in w and "feat/01-single-company" in w and "feat/01-change-single-company" in w for w in warns1), warns1)
+            self.assertTrue(any("Global stale marker" in w and "security-standards.md" in w for w in warns1), warns1)
+            self.assertFalse(any("02-billing.md" in w for w in warns1), warns1)
+
+            # 2. Marking global stale [synced YYYY-MM-DD] and aligning branch slug clears both warnings
+            (root / "context" / "feature-specs" / "01-change-single-company.md").write_text(
+                "# 01 Change Single Company\n\n## Goal\n\nSimplify org model.\n\n"
+                "## Commit and Push\n\nCommit on `feat/01-change-single-company` and tag `feat-01`.\n\n"
+                "## Check When Done\n\n- `npm test`\n",
+                encoding="utf-8",
+            )
+            write_tracker(
+                root,
+                session_notes="_stale: security-standards.md — void rule updated — /selcy-sync to recheck specs [synced 2026-12-22]_",
+            )
+            p2 = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "01")
+            self.assertEqual(p2.returncode, 0, p2.stdout)
+            warns2 = json.loads(p2.stdout)["warnings"]
+            self.assertFalse(any("Branch-slug check" in w for w in warns2), warns2)
+            self.assertFalse(any("Global stale marker" in w for w in warns2), warns2)
+
+            # 3. Feature-specific stale marker still hard-FAILs pre-build
+            write_tracker(
+                root,
+                session_notes="_stale: 01-change-single-company.md — regenerated required_",
+            )
+            p3 = run_py(VERIFY_GATE_PY, td, "--mode", "pre-build", "--feature", "01")
+            self.assertEqual(p3.returncode, 1, p3.stdout)
+            self.assertTrue(any("marked stale" in e for e in json.loads(p3.stdout)["errors"]), p3.stdout)
+
+            # 4. Legacy prose DoD warning carries '- [ ]' migration hint
+            write_tracker(root, completed="- `01-change-single-company` — done")
+            (root / "context" / ".reviews").mkdir(parents=True)
+            (root / "context" / ".reviews" / "01-change-single-company.md").write_text(
+                "Reviewer-Model: gemini-pro\n\n## Findings\n\nNone.\n",
+                encoding="utf-8",
+            )
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "feat(01): single company")
+            git(root, "tag", "feat-01")
+            p4 = run_py(VERIFY_GATE_PY, td, "--mode", "post-build", "--feature", "01")
+            self.assertEqual(p4.returncode, 0, p4.stdout)
+            warns4 = json.loads(p4.stdout)["warnings"]
+            self.assertTrue(any("DoD gate skipped" in w and "migrate prose criteria" in w for w in warns4), warns4)
 
 
 class TestWavePlan(unittest.TestCase):

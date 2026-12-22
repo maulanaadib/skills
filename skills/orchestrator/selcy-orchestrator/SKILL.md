@@ -108,7 +108,7 @@ python3 <skill-dir>/scripts/milestone-git.py feature-worktree \
 
 Delegate **pointer-only** inside `../wt-<NN>` using the configured adapter ([references/delegation-backends.md](references/delegation-backends.md)):
 - **B1a — Create session (first run):** spawn worker with `--skill selcy-implement --args <NN> --title <prefix>-<NN>-<slug> --model <build-model>` (or equivalent native subagent / Orca worker prompt invoking `/selcy-implement <NN>` inside `../wt-<NN>`). Immediately persist `session_id` via `orch-state.py update "<project-dir>" --feature <NN> --status in_progress --session-id <id>`.
-- **B1b — Resume interrupted or bug-fix session:** resume the **same** `session_id` (`runner.py <runner> resume --session <id> --skill selcy-implement --args <NN>`).
+- **B1b — Resume interrupted or bug-fix session:** resume the **same** `session_id` (`runner.py <runner> resume --session <id> --skill selcy-implement --args <NN>`). If `/selcy-grill` + `/selcy-sync` updated any `context/` file while this worker was paused, commit those `context/` updates on `milestone/<slug>` and sync/rebase `milestone/<slug>` into `../wt-<NN>` **before** resuming so the worker reads the ratified contract.
 
 ### B2. Evaluate Output & Contract-Bug Debug Loop
 
@@ -128,22 +128,22 @@ Check **both** exit code and output text (reject 0-exit CLI usage dumps):
    Merge conflicts abort cleanly and block immediately (`B4`). After each wave merges, run `@selcy-sync`, update state (`orch-state.py update --feature <NN> --status done`), and commit `context/.orchestrator-state.json` before the next `merge-feature`.
 2. **Mandatory Progressive Validation Packet (after EVERY merged feature/wave):** per [references/delegation-backends.md](references/delegation-backends.md#3-mandatory-progressive-validation-packet-after-every-feature-or-wave), automatically deliver:
    - Progress map + test/gate counts,
-   - Live preview URL verified with `scripts/orch-state.py probe-preview --url <url>`,
+   - Live preview URL verified with `scripts/orch-state.py probe-preview --url <url>` (and persisted right after the first passing probe via `scripts/orch-state.py update "<project-dir>" --preview-url "<url>"`),
    - Local dev login credentials (or explicit *"No login required yet"*),
    - 2–4 plain-language *"What to look for and try"* steps with direct routes,
    - For UI features: `check-design-artifact.py --feature <NN> --verify-live-css <ui-src-dir>` parity result + side-by-side Prototype vs Live desktop (`1360x900`) and mobile (`390x844`) PNGs.
 3. **Consolidated milestone gate (once before PR into `main`):**
-   - **Distinct-model 4-lens + standing DoD review (`review:` ≠ `build:`):** delegate fresh session `@selcy-check review milestone <slug>` (production code + migrations first, stamping `Reviewer-Model:`, checking live render vs `-ref.html` frames on UI features). Under **Mode B (`cli-runner`)**, fan out one `runner.py` call per lens (`Standards`, `Spec`, `Security`, `Tests`) instead of one monolithic session so large milestone diffs never hit `rc=124` timeouts, then run a short aggregator/probe pass to verify `blocks-close` claims and write `context/.reviews/milestone-<slug>.md`.
+   - **Distinct-model 4-lens + standing DoD review (`review:` ≠ `build:`):** delegate fresh session `@selcy-check review milestone <slug>` (production code + migrations first, stamping `Reviewer-Model:`, checking live render vs `-ref.html` frames on UI features). Under **Mode B (`cli-runner`)**, fan out one `runner.py` call per lens (`Standards`, `Spec`, `Security`, `Tests`) instead of one monolithic session so large milestone diffs never hit `rc=124` timeouts, then run a short aggregator/probe pass to verify `blocks-close` claims and write `context/.reviews/milestone-<slug>.md`. After fixing security `blocks-close` findings (auth, RBAC, IDOR, secrets, or injection), run a **targeted distinct-model reviewer re-pass** on the fix commit(s) before opening the PR rather than relying solely on self-verification and tests.
    - **Risk-triggered `@selcy-test`:** delegate fresh session on `<test-model>` only when builder tests miss a `testing-standards.md` critical invariant, the Tests lens flags a gap, or brownfield code changed.
    - **Deterministic security scan & triage:** run `security-scan.py --write-check-md docs/CHECK.md` before `milestone-git.py finish`. Any `ok: false` hit must be fixed (real secret or tracked `.env`) or explicitly triaged as a non-production doc/test fixture (`selcy-ignore-secret` inline marker or documented disposition in `docs/CHECK.md` / `context/debt.md`).
-   - **Open milestone PR & STOP:** run `scripts/milestone-git.py finish --project-dir "<project-dir>" --milestone "<slug>" --features <list> --base main --tag [--open-pr]`. Verify `missing_feature_tags` in the JSON output (create any missing `feat-<NN>` tag or note why it was omitted). Report the PR URL and stop for human merge; never auto-merge into `main`.
+   - **Open milestone PR & STOP:** refresh stale `## Current Phase` / `## Current Goal` headers in `context/progress-tracker.md` to match the completed milestone (and commit), then run `scripts/milestone-git.py finish --project-dir "<project-dir>" --milestone "<slug>" --features <list> --base main --tag [--open-pr]`. Verify `missing_feature_tags` in the JSON output (create any missing `feat-<NN>` tag or note why it was omitted). Report the PR URL and stop for human merge; never auto-merge into `main`.
 4. **Optional Stage 6 (after human merges PR):** ask once whether the engineer wants `/selcy-deploy ci` (GitHub Actions + CODEOWNERS) and/or `/selcy-deploy` (deployment preflight + `docs/DEPLOY.md`).
 
 ### B4. Block, Record Reason, and Route to Engineer
 
 When an owed decision surfaces, a merge conflicts, 2 debug rounds fail, or any mechanical gate fails:
 1. Record the block via `scripts/orch-state.py update "<project-dir>" --feature <NN> --status blocked --block-reason "<reason>"` (plus `kanban_block` in Hermes mode).
-2. Report verbatim to the engineer: feature `<NN>`, block kind (`owed decision`, `failed`, `gate mismatch`, `review/test failure`), exact question or error, session ID, and the resolving skill (`/selcy-grill` + `/selcy-sync`, `/selcy-design <NN>`, `/selcy-debug`, or `/selcy-sdd specs <NN>`).
+2. Report verbatim to the engineer: feature `<NN>`, block kind (`owed decision`, `failed`, `gate mismatch`, `review/test failure`), exact question or error, session ID, and the resolving skill (`/selcy-grill` + `/selcy-sync` for a missing rule — or `/selcy-sdd change` if modifying an existing implemented rule — followed by committing & syncing `context/` into `../wt-<NN>` before resuming; `/selcy-design <NN>`; `/selcy-debug`; or `/selcy-sdd specs <NN>`).
 
 Stop the entire run if `context/progress-tracker.md` is missing/unreadable or 3 consecutive delegations fail before producing output.
 

@@ -60,6 +60,13 @@ PROTECTED_EXACT = {"AGENTS.md", "docs/prd.md"}
 PROTECTED_PREFIXES = ("context/", "design/")
 DELETION_EXEMPT = {"context/.orchestrator-state.json"}
 DELETION_EXEMPT_PREFIXES = ("context/status/",)
+GLOBAL_CONTEXT_FILE_RE = re.compile(
+    r"(?:context/)?(architecture-context|architecture-standards|security-standards|"
+    r"error-handling|testing-standards|data-model|ui-context|code-standards|"
+    r"ai-workflow-rules|product-context|project-overview|glossary)\.md",
+    re.IGNORECASE,
+)
+STALE_CLEARED_RE = re.compile(r"\[(synced|resolved|cleared)\b", re.IGNORECASE)
 
 
 def is_protected_path(rel_path: str, project_dir: pathlib.Path) -> bool:
@@ -331,6 +338,27 @@ def parse_touches_paths(spec_path: pathlib.Path) -> list[str]:
             if norm and ("/" in norm or "." in norm):
                 paths.append(norm)
     return sorted(set(paths))
+
+
+def check_spec_branch_slug(spec_path: pathlib.Path, nn: str, warnings: list[str]) -> None:
+    """Warn when '## Commit and Push' names a feat/<NN>-... branch whose slug differs from the spec filename."""
+    m_spec = re.match(r"^\d{2}[a-z]?-(.+)$", spec_path.stem, re.IGNORECASE)
+    if not m_spec:
+        return
+    expected_slug = m_spec.group(1).lower()
+    sections = parse_sections(spec_path.read_text(encoding="utf-8", errors="replace"))
+    commit_sec = sections.get("Commit and Push", "")
+    if not commit_sec or "local-only" in commit_sec.lower():
+        return
+    seen: set[str] = set()
+    for m_br in re.finditer(rf"\bfeat/{re.escape(nn)}-([a-z0-9][a-z0-9-]*)", commit_sec, re.IGNORECASE):
+        branch_slug = m_br.group(1).lower()
+        if branch_slug != expected_slug and branch_slug not in seen:
+            seen.add(branch_slug)
+            warnings.append(
+                f"Branch-slug check: {spec_path.name} '## Commit and Push' names 'feat/{nn}-{branch_slug}' "
+                f"which differs from spec-derived 'feat/{nn}-{expected_slug}' — align the branch slug to avoid worktree/merge mismatch"
+            )
 
 
 def run_git(project_dir: pathlib.Path, *args: str) -> tuple[int, str]:
@@ -755,7 +783,8 @@ def check_definition_of_done(
         items = CHECKBOX_OPEN_RE.findall(std_sections.get("Definition of Done", ""))
         if not items:
             warnings.append(
-                "DoD gate skipped: testing-standards.md '## Definition of Done' has no '- [ ]' checklist items (legacy prose form)"
+                "DoD gate skipped: testing-standards.md '## Definition of Done' has no '- [ ]' checklist items (legacy prose form) — "
+                "migrate prose criteria to '- [ ] <criterion>' bullets so verify-gate.py enforces the standing DoD bar"
             )
 
     rev_dir = project_dir / "context" / ".reviews"
@@ -933,15 +962,23 @@ def main() -> int:
         else:
             needs_design = spec_requires_design(spec_path)
             if args.mode == "pre-build":
-                # Stale marker check
+                # Stale marker check (hard FAIL for feature NN; advisory WARN for unresolved global standards markers)
                 notes = sections.get("Session Notes", "")
                 for line in notes.splitlines():
-                    if "stale:" in line.lower() and (
-                        nn in line or spec_path.name in line
-                    ):
+                    low = line.lower()
+                    if "stale:" not in low:
+                        continue
+                    if nn in line or spec_path.name in line:
                         errors.append(
                             f"Feature {nn} spec is marked stale in Session Notes: {line.strip()}"
                         )
+                    elif GLOBAL_CONTEXT_FILE_RE.search(line) and not STALE_CLEARED_RE.search(line):
+                        warnings.append(
+                            f"Global stale marker in Session Notes (run /selcy-sync and append '[synced YYYY-MM-DD]' when cleared): {line.strip()}"
+                        )
+
+                # Branch-slug lint (advisory; catches feat/<NN>-slug drift vs spec filename)
+                check_spec_branch_slug(spec_path, nn, warnings)
 
                 # Models check (hard-enforce pinned exact build:/review: model IDs in pre-build)
                 raw_build, tok_build = extract_role_model_entry(sections, "build")

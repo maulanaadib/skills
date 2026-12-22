@@ -70,6 +70,8 @@ An intermittent bug is still reproducible; it has a condition (timing, seed, tim
 
 **Redact secrets from every capture and log (`<REDACTED>`).** Terminal output, HTTP traces, env dumps, and `context/debug-log.md` entries routinely catch auth headers, cookies, API keys, passwords, and connection strings. Drive repro loops from environment variables rather than inline credentials, quote only the lines carrying the signal, and replace any secret value with `<REDACTED>` before showing or writing it. If redacted output is not enough to diagnose the bug, say so and ask the engineer.
 
+**Keep scratch probes out of the repo root.** Write any throwaway repro or probe scripts under `/tmp` / `os.tmpdir()` (or the active session scratch directory) instead of the repository root, and delete them before finishing so the working tree stays clean.
+
 ### Step 2: Localize
 
 Narrow to the smallest failing surface. Bisect: the whole app, the feature, the module, the function, the line. Use the stack trace, the logs, and the feature spec to jump, but verify each jump.
