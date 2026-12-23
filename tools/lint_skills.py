@@ -383,6 +383,53 @@ def check_repo_wide_drift(skill_dirs: list[pathlib.Path]) -> list[str]:
                         f"{rel}:{lineno}: mixed-language Indonesian word '{m_id.group(0)}' in public English doc"
                     )
 
+    # 3. Model-neutral role templates under agents/*.md (optional directory)
+    agents_dir = REPO_ROOT / "agents"
+    if agents_dir.is_dir():
+        known_skills = {d.name for d in skill_dirs}
+        optional_skills = {"impeccable"}
+        required_agent_keys = {
+            "name",
+            "description",
+            "role",
+            "default_effort",
+            "write_access",
+            "env_policy",
+            "skills",
+        }
+        for md in sorted(agents_dir.glob("*.md")):
+            if md.name == "README.md":
+                continue
+            rel = md.relative_to(REPO_ROOT).as_posix()
+            raw = md.read_text(encoding="utf-8", errors="replace")
+            m_fm = re.match(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n", raw)
+            if not m_fm:
+                errors.append(f"{rel}: missing YAML frontmatter")
+                continue
+            fm_lines = m_fm.group(1).splitlines()
+            present_keys: set[str] = set()
+            in_skills = False
+            for line in fm_lines:
+                if re.match(r"^\s*model\s*:", line):
+                    errors.append(f"{rel}: model-neutral template must not hardcode 'model:'")
+                if re.search(r"\bomniroute/", line, re.I):
+                    errors.append(f"{rel}: must not hardcode provider 'omniroute/'")
+                m_kv = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
+                if m_kv:
+                    key = m_kv.group(1)
+                    present_keys.add(key)
+                    in_skills = key == "skills"
+                    continue
+                if in_skills:
+                    m_item = re.match(r"^\s+-\s+(.+)$", line)
+                    if m_item:
+                        sk = m_item.group(1).strip().strip('"').strip("'")
+                        if "*" not in sk and sk not in known_skills and sk not in optional_skills:
+                            errors.append(f"{rel}: unknown skill '{sk}' in skills list")
+            missing = sorted(required_agent_keys - present_keys)
+            if missing:
+                errors.append(f"{rel}: missing required frontmatter keys: {', '.join(missing)}")
+
     return errors
 
 

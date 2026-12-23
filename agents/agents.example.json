@@ -1,0 +1,57 @@
+{
+  "opencode": {
+    "selcy": {
+      "model": "provider/orchestrator-model",
+      "effort": "medium"
+    },
+    "selcy-builder": {
+      "model": "provider/builder-model",
+      "effort": "medium"
+    },
+    "selcy-reviewer": {
+      "model": "provider/reviewer-model",
+      "effort": "high"
+    },
+    "selcy-designer": {
+      "model": "provider/designer-model",
+      "effort": "medium"
+    }
+  },
+  "claude": {
+    "selcy-builder": {
+      "model": "sonnet",
+      "effort": "medium"
+    },
+    "selcy-reviewer": {
+      "model": "opus",
+      "effort": "high"
+    },
+    "selcy-designer": {
+      "model": "sonnet",
+      "effort": "medium"
+    }
+  },
+  "codex": {
+    "selcy-reviewer": {
+      "effort": "high"
+    }
+  },
+  "antigravity": {
+    "selcy": {
+      "model": "inherit",
+      "effort": "medium"
+    },
+    "selcy-builder": {
+      "model": "inherit",
+      "effort": "medium"
+    },
+    "selcy-reviewer": {
+      "model": "pro",
+      "effort": "high"
+    },
+    "selcy-designer": {
+      "model": "inherit",
+      "effort": "medium"
+    }
+  }
+}

@@ -4,6 +4,13 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-23
+
+### Added
+- **Model-neutral portable role templates (`agents/`):** added `agents/selcy.md`, `agents/selcy-builder.md`, `agents/selcy-reviewer.md`, `agents/selcy-designer.md`, `agents/agents.example.json`, and `agents/README.md` with zero hardcoded provider names, model IDs, or machine paths.
+- **Cross-client agent installer (`scripts/install-agents.mjs`):** zero-dependency Node ESM script that renders `agents/*.md` into native custom agent files for **OpenCode** (`mode`, `variant`, ordered `*.env`/`*.env.*`/`*.env.example` permissions), **Claude Code** (`effort`, `skills[]`, `disallowedTools: [Edit, Write]`), **Codex** (TOML + `sandbox_mode = "read-only"`), and **Antigravity** (`mainAgent`/`subagent`, `model`, `effort`, `commandExecutionPolicy: sandbox`, read-only `tools`). Includes distinct build/review model validation, generated-marker overwrite protection, `--dry-run`, `--scope user|project`, `--uninstall`, and `--verify` (OpenCode).
+- **Anti-drift lint & regression tests (`tools/lint_skills.py`, `tools/test_scripts.py`):** validates `agents/*.md` required frontmatter keys, skill references, and absence of hardcoded `model:` / provider strings; added `TestInstallAgents` covering all four targets, safety guards, and error paths.
+
 ## [2.5.0] - 2026-12-22
 
 ### Added
