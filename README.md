@@ -1,6 +1,6 @@
 # SELCy Skills
 
-[![Version](https://img.shields.io/badge/version-2.5.0-0f172a?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.6.0-0f172a?style=flat-square)](CHANGELOG.md)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-14%20skills-2563eb?style=flat-square)](https://agentskills.io/)
 [![CI](https://img.shields.io/github/actions/workflow/status/maulanaadib/skills/validate-skills.yml?branch=main&label=CI&style=flat-square)](.github/workflows/validate-skills.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
@@ -20,6 +20,7 @@ SELCy turns a rough product idea—or an existing codebase—into an explicit en
 - [The Fourteen Skills](#the-fourteen-skills)
 - [How Each Stage Works](#how-each-stage-works)
 - [Universal Orchestration (`selcy-orchestrator`)](#universal-orchestration-selcy-orchestrator)
+- [Portable Role Agents](#portable-role-agents)
 - [Context Bundle Layout](#context-bundle-layout)
 - [Requirements & Optional Tooling](#requirements--optional-tooling)
 - [Verification & CI](#verification--ci)
@@ -232,6 +233,27 @@ Two categories under `skills/`: **12 `software-engineer` skills** (the spec-driv
 
 ---
 
+## Portable Role Agents
+
+SELCy ships four **model-neutral** role templates under [`agents/`](agents/README.md) (`selcy`, `selcy-builder`, `selcy-reviewer`, `selcy-designer`) plus a zero-dependency Node ESM renderer ([`scripts/install-agents.mjs`](scripts/install-agents.mjs)) that installs them into each client's native format using your own local model config (`~/.config/selcy/agents.json`, copied from [`agents/agents.example.json`](agents/agents.example.json)):
+
+| Target | User Path | Key Enforcement |
+| --- | --- | --- |
+| `opencode` | `~/.config/opencode/agents/<name>.md` | `variant` effort, ordered `*.env`/`*.env.*`/`*.env.example` permissions, explicit `model` required |
+| `claude` | `~/.claude/agents/<name>.md` | 3 subagents (`effort`, `skills[]`, `disallowedTools: [Edit, Write]` on reviewer) |
+| `codex` | `~/.codex/agents/<name>.toml` | TOML format with `sandbox_mode = "read-only"` on reviewer |
+| `antigravity` | `~/.gemini/config/agents/<name>.md` | `mainAgent`/`subagent`, `model`, `effort`, `commandExecutionPolicy: sandbox`, read-only `tools` on reviewer |
+
+```bash
+node scripts/install-agents.mjs --target opencode --dry-run
+node scripts/install-agents.mjs --target antigravity --scope project --project-dir /path/to/app
+node scripts/install-agents.mjs --target all
+```
+
+`install-agents.mjs` refuses matching `selcy-reviewer.model` / `selcy-builder.model` values (unless `--allow-same-model-review`), never overwrites manual files missing its generated marker without `--force`, and removes only marker-tagged files on `--uninstall`.
+
+---
+
 ## Context Bundle Layout
 
 Generated once by `/selcy-sdd` or `/selcy-audit` and shared by every downstream skill:
@@ -284,7 +306,7 @@ python tools/validate_skills.py   # Validates all 14 SKILL.md files against the 
 python tools/check_refs.py        # Verifies every /selcy-* and @selcy-* cross-reference resolves
 python tools/lint_skills.py       # Checks YAML safety, <500-line budgets, links, anchors & anti-drift
 python tools/eval_triggers.py     # Deterministic TF-IDF trigger routing & collision evaluation
-python tools/test_scripts.py      # Unit tests for orch-state, verify-gate, milestone-git, runner & design gates
+python tools/test_scripts.py      # Unit tests for orch-state, verify-gate, milestone-git, runner, design gates & install-agents
 ```
 
 Every push and pull request touching `skills/`, `tools/`, `docs/`, or `README.md` runs all five suites in **[.github/workflows/validate-skills.yml](.github/workflows/validate-skills.yml)**.
@@ -293,7 +315,7 @@ Every push and pull request touching `skills/`, `tools/`, `docs/`, or `README.md
 
 ## Documentation & License
 
-- **[Changelog](CHANGELOG.md)** — Release history (`v2.5.0` stale/worktree/closeout hardening, `v2.4.4` split & Models/provenance gates, `v2.4.3` optional versioned-docs check, `v2.4.2` Phase A ordering & per-lens CLI fan-out, `v2.4.1` anti-wipe gates, `v2.4.0` universal orchestrator, `v2.3.0` Impeccable integration)
+- **[Changelog](CHANGELOG.md)** — Release history (`v2.6.0` portable role agents & installer, `v2.5.0` stale/worktree/closeout hardening, `v2.4.4` split & Models/provenance gates, `v2.4.3` optional versioned-docs check, `v2.4.2` Phase A ordering & per-lens CLI fan-out, `v2.4.1` anti-wipe gates, `v2.4.0` universal orchestrator, `v2.3.0` Impeccable integration)
 - **[Orchestrator Runbook](docs/orchestrator-runbook.md)** — End-to-end orchestration setup and delegation adapters
 - **[Adoption Guide](docs/adoption-guide.md)** — Three-stage team rollout guide
 - **[Benchmark Protocol](docs/benchmark-round3.md)** — Controlled A/B evaluation harness
