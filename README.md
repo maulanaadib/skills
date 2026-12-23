@@ -1,6 +1,6 @@
 # SELCy Skills
 
-[![Version](https://img.shields.io/badge/version-2.4.1-0f172a?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.5.0-0f172a?style=flat-square)](CHANGELOG.md)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-14%20skills-2563eb?style=flat-square)](https://agentskills.io/)
 [![CI](https://img.shields.io/github/actions/workflow/status/maulanaadib/skills/validate-skills.yml?branch=main&label=CI&style=flat-square)](.github/workflows/validate-skills.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
@@ -119,8 +119,8 @@ Match process ceremony to project risk:
 | --- | --- |
 | Typo, copy tweak, 1-file CSS fix, throwaway spike | **Skip SELCy** — edit directly and run existing tests. |
 | Production bug or urgent hotfix | **`/selcy-debug`** directly (reproduce → minimal fix → regression test). |
-| One unsettled technical decision in an existing repo | **`/selcy-grill`** (writes the settled decision to the owning standards file or `decisions/`). |
-| Deliberate multi-file change in a repo with `context/` | **`/selcy-sdd change`** → `/selcy-implement` → `/selcy-check` → `/selcy-test`. |
+| One unsettled decision/missing rule in an existing repo (or without `context/`) | **`/selcy-grill`** + **`/selcy-sync`** (settles the rule into standards/`decisions/`; use **`/selcy-sdd change`** when modifying an already-implemented rule/code). |
+| Deliberate multi-file change in a repo with `context/` | **`/selcy-sdd change`** (atomic split + blast radius) → `/selcy-implement` → `/selcy-check` → `/selcy-test`. |
 | Existing brownfield repo with no `context/` bundle | **`/selcy-audit`** once → `/selcy-sdd change` or `/selcy-implement`. |
 | Small greenfield MVP, CLI, or internal tool | **`/selcy-sdd lite`** → `/selcy-implement` per feature → `/selcy-check`. |
 | Full web/mobile product, client handoff, or multi-feature build | **`/selcy-brainstorm`** *(if rough)* → **`/selcy-sdd`** → **`/selcy-design`** *(if UI)* → **`/selcy-orchestrator`** → **`/selcy-deploy`**. |
@@ -138,23 +138,23 @@ Two categories under `skills/`: **12 `software-engineer` skills** (the spec-driv
 | Skill | Phase | Purpose |
 | --- | --- | --- |
 | [`selcy-brainstorm`](skills/software-engineer/selcy-brainstorm/SKILL.md) | Pre-SDD *(optional)* | Turns a rough idea into a concrete `docs/prd.md` (problem, audience, MVP boundary, explicit non-goals) without touching `context/`. |
-| [`selcy-sdd`](skills/software-engineer/selcy-sdd/SKILL.md) | Bootstrap / Change | Runs a frontier-based design-tree interview once at project start, locks `design cadence`, and generates `AGENTS.md`, `context/`, and `NN-*.md` specs. Includes `lite`, `resume`, `specs`, `context`, and `change` (blast-radius) modes. |
-| [`selcy-audit`](skills/software-engineer/selcy-audit/SKILL.md) | Brownfield Entry | Reverse-engineers a `context/` bundle from real source code, schemas, routes, and CI without inventing facts; includes read-only `verify` mode. |
+| [`selcy-sdd`](skills/software-engineer/selcy-sdd/SKILL.md) | Bootstrap / Change | Runs a frontier-based design-tree interview once at project start, locks `design cadence`, and generates `AGENTS.md`, `context/`, and `NN-*.md` specs. Includes `lite`, `resume`, `specs`, `context`, and `change` (blast-radius + atomic split limits) modes. |
+| [`selcy-audit`](skills/software-engineer/selcy-audit/SKILL.md) | Brownfield Entry | Reverse-engineers a `context/` bundle from real source code, schemas, routes, and CI without inventing facts; includes read-only `verify` mode with `git ls-files` tracked vendor/artifact hygiene checks. |
 | [`selcy-design`](skills/software-engineer/selcy-design/SKILL.md) | UI Contract | Produces `design/NN-<slug>-ref.html`, desktop/mobile PNG captures, and `design/NN-<slug>.md` via Open Design MCP, **Impeccable** (`impeccable-prototype`), or `static-html-fallback`, validated by `check-design-artifact.py`. Supports `full` upfront batch mode. |
 | [`selcy-implement`](skills/software-engineer/selcy-implement/SKILL.md) | Feature Build | Builds one feature spec per chat after running the mechanical input-coverage gate, checking live `Check When Done` criteria, updating `progress-tracker.md`, and committing cleanly. |
 | [`selcy-check`](skills/software-engineer/selcy-check/SKILL.md) | Verification Gate | Never edits app code. Offers `verify` (live app check against spec), `review` / `review milestone <slug>` (distinct-model 4-lens + standing DoD review), `security` (`security-scan.py` + STRIDE threat model in `docs/CHECK.md`), and `both`. |
 | [`selcy-test`](skills/software-engineer/selcy-test/SKILL.md) | Test Suite | Writes unit, component, API, and E2E tests traced directly to `## Check When Done` and `testing-standards.md`, scoped from uncommitted changes or feature commit ranges. |
-| [`selcy-debug`](skills/software-engineer/selcy-debug/SKILL.md) | Investigation | Reproduces failures on demand, isolates root causes one hypothesis at a time, applies the smallest fix, and hands off a regression test. |
-| [`selcy-grill`](skills/software-engineer/selcy-grill/SKILL.md) | Decision Settlement | Interviews one unsettled design question across its decision tree and writes the resolved rule into `context/` standards or `decisions/`. |
+| [`selcy-debug`](skills/software-engineer/selcy-debug/SKILL.md) | Investigation | Reproduces failures on demand (scratch probes under `/tmp` / `os.tmpdir()`), isolates root causes one hypothesis at a time, applies the smallest fix, and hands off a regression test. |
+| [`selcy-grill`](skills/software-engineer/selcy-grill/SKILL.md) | Decision Settlement | Interviews one unsettled rule/decision across its decision tree, writes it into `context/` standards (with `_stale:` marker) or `decisions/`, and routes changes to already-implemented rules to `/selcy-sdd change`. |
 | [`selcy-debt`](skills/software-engineer/selcy-debt/SKILL.md) | Debt & Gotchas | Records pre-existing bugs (owned by the feature that owns the fix) and module gotchas in `context/debt.md` without derailing the active feature chat. |
-| [`selcy-sync`](skills/software-engineer/selcy-sync/SKILL.md) | Reconciliation | Reconciles `progress-tracker.md` against git/code (including `context/status/*.md` drop-ins), verifies manifest integrity, and flags stale specs after manual standards edits. |
+| [`selcy-sync`](skills/software-engineer/selcy-sync/SKILL.md) | Reconciliation | Reconciles `progress-tracker.md` against git/code (including `context/status/*.md` drop-ins), verifies manifest integrity, flags stale specs, and stamps global `_stale:` markers `[synced YYYY-MM-DD]` once cleared. |
 | [`selcy-deploy`](skills/software-engineer/selcy-deploy/SKILL.md) | Handoff & CI | Generates GitHub Actions + `CODEOWNERS` (`/selcy-deploy ci`), audits env/secrets, routing, and rollback readiness across Dokploy, Coolify, Cloudflare, or Supabase, and writes `docs/DEPLOY.md`. |
 
 ### Orchestration (`skills/orchestrator/`)
 
 | Skill | Role | Purpose |
 | --- | --- | --- |
-| [`selcy-orchestrator`](skills/orchestrator/selcy-orchestrator/SKILL.md) | End-to-End Manager | Detects host/stage via `scripts/orch-state.py`, handles human-gated stages interactively, enforces `design cadence: upfront-all \| per-feature`, dispatches parallel worktree waves (`wave-plan.py`, `milestone-git.py`), emits **Progressive Validation Packets**, runs distinct-model milestone review + live CSS token parity, and opens one PR into `main`. |
+| [`selcy-orchestrator`](skills/orchestrator/selcy-orchestrator/SKILL.md) | End-to-End Manager | Detects host/stage via `scripts/orch-state.py`, handles human-gated stages interactively, enforces `design cadence: upfront-all \| per-feature` and pinned distinct `## Models`, dispatches parallel worktree waves (`wave-plan.py`, `milestone-git.py`), emits **Progressive Validation Packets**, runs distinct-model per-lens milestone review + targeted security re-pass + `security-scan.py` triage, and opens one PR into `main`. |
 | [`selcy-orchestrator-ops`](skills/orchestrator/selcy-orchestrator-ops/SKILL.md) | On-Call Supervisor | Human-invoked diagnostics and recovery for stalled orchestration runs (universal `context/.orchestrator-state.json` or optional Hermes Kanban): turn timeouts, hallucinated commits, contract forgery, quota outages, and token spend (`session-cost.py`). |
 
 ---
@@ -213,15 +213,16 @@ Two categories under `skills/`: **12 `software-engineer` skills** (the spec-driv
    - *Delegated in `../wt-<NN>` worktrees:* `/selcy-implement <NN>`, `/selcy-debug` (up to 2 rounds on contract bugs), `/selcy-check`, `/selcy-test`, `/selcy-debt record`, and `/selcy-sync` via native subagents, Orca workers, or `scripts/runner.py`.
 3. **Mechanical Wave & Gate Pipeline:**
    - `wave-plan.py` computes overlap-safe parallel waves and emits `needs_design` per feature/split.
-   - `verify-gate.py --mode pre-build` enforces seed commits, valid specs, `build:` model selection, and `upfront-all` / per-feature design approval before any worker starts.
-   - `verify-gate.py --mode post-build` blocks contract forgery, deleted protected files, unaddressed `blocks-close` findings, or unanswered DoD items before `milestone-git.py merge-feature` lands work onto `milestone/<slug>`.
+   - `verify-gate.py --mode pre-build` enforces seed commits, valid specs, exact pinned distinct `build:`/`review:` IDs in `## Models`, and `upfront-all` / per-feature design approval before any worker starts — plus advisory warnings for oversized `## Touches` blast radius, branch-slug drift vs. spec filename, and unresolved global standards `_stale:` markers.
+   - `verify-gate.py --mode post-build` blocks contract forgery, deleted protected files, `Reviewer-Model:` mismatch against pinned `review:`, unaddressed `blocks-close` findings, or unanswered DoD items (with a migration hint for legacy prose DoD) and warns on committed `context/` edits outside `## Touches` / `## Blast Radius` before `milestone-git.py merge-feature` lands work onto `milestone/<slug>`.
+   - After `/selcy-grill` + `/selcy-sync` updates `context/` during an active milestone, commit those edits on `milestone/<slug>` and sync/rebase into `../wt-<NN>` before resuming paused workers (`B1b`).
 4. **Progressive Validation Packet (After Every Merged Feature/Wave):**
    - Summarizes completed/remaining features and test/gate counts,
-   - Verifies a live preview URL via `orch-state.py probe-preview`,
+   - Verifies a live preview URL via `orch-state.py probe-preview` and persists it with `orch-state.py update --preview-url`,
    - Lists local dev login credentials (or *"No login required yet"*),
    - Provides 2–4 plain-language *"What to look for and try"* verification steps,
    - Attaches `check-design-artifact.py --verify-live-css` token-parity checks and side-by-side Prototype vs. Live desktop/mobile screenshots for UI features.
-5. **Milestone Review & Human PR Stop:** Runs consolidated 4-lens + standing DoD review (`Reviewer-Model != build`), risk-triggered `/selcy-test`, and `security-scan.py`, then opens one PR (`milestone/<slug>` → `main`) via `milestone-git.py finish` and **stops for human merge**.
+5. **Milestone Review & Human PR Stop:** Runs consolidated 4-lens + standing DoD review (fanning out per lens under headless CLI runners; `Reviewer-Model == review:` and `!= build:`), targeted distinct-model re-pass on security `blocks-close` fix commits, risk-triggered `/selcy-test`, and `security-scan.py` triage (including non-standard tracked `*.env` warnings and `selcy-ignore-secret`), refreshes stale `## Current Phase` / `## Current Goal` tracker headers, checks `missing_feature_tags`, then opens one PR (`milestone/<slug>` → `main`) via `milestone-git.py finish` and **stops for human merge**.
 
 ### Durable State & Stop Conditions
 
@@ -292,7 +293,7 @@ Every push and pull request touching `skills/`, `tools/`, `docs/`, or `README.md
 
 ## Documentation & License
 
-- **[Changelog](CHANGELOG.md)** — Release history (`v2.4.1` anti-wipe gates, `v2.4.0` universal orchestrator, `v2.3.0` Impeccable integration)
+- **[Changelog](CHANGELOG.md)** — Release history (`v2.5.0` stale/worktree/closeout hardening, `v2.4.4` split & Models/provenance gates, `v2.4.3` optional versioned-docs check, `v2.4.2` Phase A ordering & per-lens CLI fan-out, `v2.4.1` anti-wipe gates, `v2.4.0` universal orchestrator, `v2.3.0` Impeccable integration)
 - **[Orchestrator Runbook](docs/orchestrator-runbook.md)** — End-to-end orchestration setup and delegation adapters
 - **[Adoption Guide](docs/adoption-guide.md)** — Three-stage team rollout guide
 - **[Benchmark Protocol](docs/benchmark-round3.md)** — Controlled A/B evaluation harness
