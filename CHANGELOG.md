@@ -4,6 +4,17 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.6.2] - 2026-12-27
+
+### Added
+- **Structured `design_session_id` tracking (`orch-state.py`, `selcy-orchestrator/SKILL.md`, `agents/selcy.md`):** added `--design-session-id` to `orch-state.py update` and preserved `design_session_id` per feature across `init`/`status`/`update` so orchestrators check active designer sessions structurally rather than storing IDs in free-text `--note` (preventing duplicate concurrent designer spawns and `design/` overwrite races).
+- **Disposable resource cleanup rule (`agents/selcy-builder.md`, `selcy-implement/SKILL.md`):** included from `03ae696`, requiring builders to stop/remove per-worktree Docker test containers, temp dev servers, and scratch files before commit/handoff.
+- **Regression suite (`tools/test_scripts.py`):** added `TestV262LiveAuditFixes` covering milestone-scoped context-diff warnings and `design_session_id` persistence.
+
+### Fixed
+- **False-positive `Committed context/` warnings on milestone feature branches (`verify-gate.py`):** `check_committed_context_modifications()` now resolves `merge-base(milestone/<slug>, HEAD)` first (using `--milestone` or `context/.orchestrator-state.json`) and skips `merge-base(main, HEAD)` when `HEAD` sits directly on a `milestone/*` branch, stopping prior features' contract edits from spamming every subsequent feature's post-build gate.
+- **Operational guardrails from live audit (`open-design-backend.md`, `agents/selcy-designer.md`, `selcy-orchestrator/SKILL.md`, `selcy-implement/SKILL.md`, `selcy-debug/SKILL.md`, `agents/selcy.md`):** forbid debugging/patching Open Design daemon source internals or copying `.file-versions/` snapshots manually; mandate refreshing `--dev-creds` after auth lands; document `agentRules: false` in `next.config.*` for Next.js 16+ so `AGENTS.md` is not auto-rewritten across worktrees; and forbid raw `cat` / unmasked dumps on client auth config files (e.g. `~/.claude/settings.json`, `~/.codex/auth.json`).
+
 ## [2.6.1] - 2026-12-27
 
 ### Added

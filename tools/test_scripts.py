@@ -2359,5 +2359,105 @@ class TestV261RealCaseImprovements(unittest.TestCase):
             self.assertGreaterEqual(len(d_json["directories"]), 2)
 
 
+class TestV262LiveAuditFixes(unittest.TestCase):
+    """Regression tests from the second live Creadra monitoring pass (v2.6.2)."""
+
+    def test_verify_gate_context_warn_uses_milestone_branch_not_main(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = pathlib.Path(td) / "app"
+            (proj / "context" / "feature-specs").mkdir(parents=True)
+            (proj / "src").mkdir(parents=True)
+            init_git_repo(proj)
+            (proj / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+            (proj / "context" / "testing-standards.md").write_text("# Testing\n", encoding="utf-8")
+            (proj / "context" / "ui-context.md").write_text("# UI\n\ndesign cadence: upfront-all\n", encoding="utf-8")
+            (proj / "context" / "architecture-context.md").write_text("# Arch\n", encoding="utf-8")
+            (proj / "context" / "feature-specs" / "01-prior.md").write_text("# 01\n\n## Goal\nPrior.\n", encoding="utf-8")
+            (proj / "context" / "feature-specs" / "02-next.md").write_text(
+                "# 02\n\n## Goal\nNext.\n\n## Touches\n- `src/next.ts`\n", encoding="utf-8",
+            )
+            write_tracker(proj, next_up="- `01-prior`\n- `02-next`", goal="01-prior")
+            git(proj, "add", ".")
+            git(proj, "commit", "-m", "chore: seed")
+
+            # Milestone branch carries prior features' context/ edits (like feat-04a/ui-context)
+            git(proj, "checkout", "-b", "milestone/m1")
+            (proj / "context" / "ui-context.md").write_text("# UI\n\ndesign cadence: upfront-all\nprimary: #112233\n", encoding="utf-8")
+            (proj / "context" / "architecture-context.md").write_text("# Arch\n\nDB: Postgres 16\n", encoding="utf-8")
+            git(proj, "add", ".")
+            git(proj, "commit", "-m", "feat(01): prior context updates")
+            p_init = run_py(ORCH_STATE_PY, "init", str(proj), "--milestone", "m1")
+            self.assertEqual(p_init.returncode, 0, p_init.stdout + p_init.stderr)
+            git(proj, "add", "context/.orchestrator-state.json")
+            git(proj, "commit", "-m", "chore: init state")
+
+            # Feature 02 branches off milestone/m1 and edits ONLY src/next.ts + tracker
+            git(proj, "checkout", "-b", "feat/02-next")
+            (proj / "src" / "next.ts").write_text("export const nextVal = 1;\n", encoding="utf-8")
+            write_tracker(proj, completed="- Feature 02: 02-next — Completed", next_up="None.", goal="02-next")
+            git(proj, "add", ".")
+            git(proj, "commit", "-m", "feat(02): next feature")
+
+            # Both explicit --milestone m1 and auto-detected milestone from state.json produce ZERO prior-context warnings
+            for extra in (["--milestone", "m1"], []):
+                p_clean = run_py(
+                    VERIFY_GATE_PY, str(proj), "--mode", "post-build", "--feature", "02",
+                    "--review-scope", "defer", *extra,
+                )
+                self.assertEqual(p_clean.returncode, 0, p_clean.stdout + p_clean.stderr)
+                doc = json.loads(p_clean.stdout)
+                ctx_warns = [w for w in doc["warnings"] if "Committed context/ contract change" in w]
+                self.assertEqual(ctx_warns, [], f"Unexpected false-positive warnings for extra={extra}: {ctx_warns}")
+
+            # Editing context/ui-context.md INSIDE feat/02-next must STILL warn (and NOT blame architecture-context.md)
+            (proj / "context" / "ui-context.md").write_text("# UI\n\ndesign cadence: upfront-all\nprimary: #445566\n", encoding="utf-8")
+            git(proj, "add", "context/ui-context.md")
+            git(proj, "commit", "-m", "chore: unauthorized ui-context edit")
+            p_warn = run_py(
+                VERIFY_GATE_PY, str(proj), "--mode", "post-build", "--feature", "02",
+                "--review-scope", "defer", "--milestone", "m1",
+            )
+            self.assertEqual(p_warn.returncode, 0, p_warn.stdout + p_warn.stderr)
+            ctx_warns2 = [w for w in json.loads(p_warn.stdout)["warnings"] if "Committed context/ contract change" in w]
+            self.assertEqual(len(ctx_warns2), 1, ctx_warns2)
+            self.assertIn("context/ui-context.md", ctx_warns2[0])
+            self.assertNotIn("context/architecture-context.md", ctx_warns2[0])
+
+    def test_orch_state_tracks_design_session_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = pathlib.Path(td) / "app"
+            (proj / "context" / "feature-specs").mkdir(parents=True)
+            write_tracker(proj)
+            (proj / "context" / "feature-specs" / "01-ui.md").write_text(
+                "# 01\n\n## Goal\nUI.\n\n## Design Reference\nScreens: Home (1360, 390).\n",
+                encoding="utf-8",
+            )
+            p_init = run_py(ORCH_STATE_PY, "init", str(proj))
+            self.assertEqual(p_init.returncode, 0, p_init.stdout + p_init.stderr)
+            st0 = json.loads(p_init.stdout)["state"]
+            self.assertIn("design_session_id", st0["features"]["01"])
+            self.assertIsNone(st0["features"]["01"]["design_session_id"])
+
+            p_up = run_py(
+                ORCH_STATE_PY, "update", str(proj),
+                "--feature", "01", "--status", "designing",
+                "--design-session-id", "ses_design_01",
+            )
+            self.assertEqual(p_up.returncode, 0, p_up.stdout + p_up.stderr)
+            f01 = json.loads(p_up.stdout)["state"]["features"]["01"]
+            self.assertEqual(f01["design_session_id"], "ses_design_01")
+            self.assertIsNone(f01["session_id"])
+            self.assertIsNone(f01["note"])
+
+            # Re-init preserves design_session_id
+            p_reinit = run_py(ORCH_STATE_PY, "init", str(proj))
+            self.assertEqual(p_reinit.returncode, 0, p_reinit.stdout + p_reinit.stderr)
+            self.assertEqual(json.loads(p_reinit.stdout)["state"]["features"]["01"]["design_session_id"], "ses_design_01")
+
+            p_st = run_py(ORCH_STATE_PY, "status", str(proj))
+            self.assertEqual(p_st.returncode, 0, p_st.stdout + p_st.stderr)
+            self.assertEqual(json.loads(p_st.stdout)["features"]["01"]["design_session_id"], "ses_design_01")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

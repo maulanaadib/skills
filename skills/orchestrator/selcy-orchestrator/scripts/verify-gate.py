@@ -245,14 +245,27 @@ def check_committed_context_modifications(
     nn: str,
     claimed_commit: str | None,
     warnings: list[str],
+    milestone: str | None = None,
 ) -> None:
     """Warn when committed edits touch standing context/ files outside ## Touches / ## Blast Radius."""
     rev_specs: list[str] = []
     rc_br, cur_branch = run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")
-    if rc_br == 0 and cur_branch not in ("main", "master", "HEAD"):
-        for base_ref in ("main", "master"):
+    rc_hd, head_sha = run_git(project_dir, "rev-parse", "HEAD")
+    if (
+        rc_br == 0
+        and cur_branch not in ("main", "master", "HEAD")
+        and not cur_branch.startswith("milestone/")
+    ):
+        base_candidates: list[str] = []
+        if milestone:
+            ms_branch = f"milestone/{milestone}"
+            rc_ms, _ = run_git(project_dir, "rev-parse", "--verify", f"refs/heads/{ms_branch}")
+            if rc_ms == 0:
+                base_candidates.append(ms_branch)
+        base_candidates.extend(("main", "master"))
+        for base_ref in base_candidates:
             rc_mb, mb = run_git(project_dir, "merge-base", base_ref, "HEAD")
-            if rc_mb == 0 and mb.strip():
+            if rc_mb == 0 and mb.strip() and (rc_hd != 0 or mb.strip() != head_sha.strip()):
                 rev_specs.append(f"{mb.strip()}..HEAD")
                 break
     if not rev_specs:
@@ -1150,7 +1163,11 @@ def main() -> int:
                             )
 
                     check_committed_contract_deletions(project_dir, nn, args.claimed_commit, errors)
-                    check_committed_context_modifications(project_dir, spec_path, nn, args.claimed_commit, warnings)
+                    _st_for_ms = load_orch_state(project_dir)
+                    eff_milestone = args.milestone or (_st_for_ms.get("milestone") if _st_for_ms else None)
+                    check_committed_context_modifications(
+                        project_dir, spec_path, nn, args.claimed_commit, warnings, milestone=eff_milestone
+                    )
 
                     if args.expected_branch:
                         rc_br, cur_branch = run_git(project_dir, "rev-parse", "--abbrev-ref", "HEAD")
