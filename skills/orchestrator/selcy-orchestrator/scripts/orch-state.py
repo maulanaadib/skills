@@ -29,15 +29,25 @@ import os
 import pathlib
 import re
 import shutil
+import socket
 import sys
 import urllib.error
 import urllib.request
+import urllib.parse
 
 STATE_REL_PATH = pathlib.Path("context") / ".orchestrator-state.json"
 SPEC_NAME_RE = re.compile(r"^(\d{2}[a-z]?)-(.+)\.md$")
 DESIGN_CADENCE_RE = re.compile(
     r"(?:^|\*\*|\b)design\s+cadence(?:\*\*)?\s*:\s*`?(upfront-all|per-feature)`?",
     re.I | re.M,
+)
+DESIGN_BACKEND_RE = re.compile(
+    r"(?:^|\*\*|\b)design\s+backend(?:\*\*)?\s*:\s*`?(open-design-windows|open-design|impeccable-prototype|static-html-fallback|declined)`?",
+    re.I | re.M,
+)
+EMPTY_DESIGN_REF_LINE_RE = re.compile(
+    r"^(?:none|n/?a|not\s+applicable)\.?(?:\s*(?:\([^)]*\)|[—–:-]\s*.*))?$",
+    re.I,
 )
 VALID_FEATURE_STATUSES = (
     "pending",
@@ -79,10 +89,32 @@ def parse_sections(text: str) -> dict[str, str]:
     return sections
 
 
+def is_empty_design_reference(body: str) -> bool:
+    cleaned = re.sub(r"<!--[\s\S]*?-->", "", body).strip()
+    if not cleaned:
+        return True
+    for raw_line in cleaned.splitlines():
+        ln = raw_line.strip()
+        if not ln:
+            continue
+        ln = re.sub(r"^[-*]\s+", "", ln).strip()
+        ln = re.sub(
+            r"^([_*`]+)(none\.?|n/?a\.?|not\s+applicable\.?)\1(?=\s|$|[.(—–:-])",
+            r"\2",
+            ln,
+            flags=re.I,
+        )
+        ln = ln.strip("_*`").strip()
+        if not EMPTY_DESIGN_REF_LINE_RE.match(ln):
+            return False
+    return True
+
+
 def spec_requires_design(spec_path: pathlib.Path) -> bool:
     sections = parse_sections(spec_path.read_text(encoding="utf-8", errors="replace"))
-    body = sections.get("design reference", "").strip()
-    return bool(body) and body.lower() not in ("none", "none.", "n/a")
+    if "design reference" not in sections:
+        return False
+    return not is_empty_design_reference(sections.get("design reference", ""))
 
 
 def read_design_cadence(project_dir: pathlib.Path) -> str:
@@ -90,6 +122,14 @@ def read_design_cadence(project_dir: pathlib.Path) -> str:
     if not ui_ctx.is_file():
         return "unset"
     m = DESIGN_CADENCE_RE.search(ui_ctx.read_text(encoding="utf-8", errors="replace"))
+    return m.group(1).lower() if m else "unset"
+
+
+def read_design_backend(project_dir: pathlib.Path) -> str:
+    ui_ctx = project_dir / "context" / "ui-context.md"
+    if not ui_ctx.is_file():
+        return "unset"
+    m = DESIGN_BACKEND_RE.search(ui_ctx.read_text(encoding="utf-8", errors="replace"))
     return m.group(1).lower() if m else "unset"
 
 
@@ -114,7 +154,7 @@ def find_impeccable_cli(project_dir: pathlib.Path) -> str | None:
     if on_path:
         return on_path
     names = ("impeccable.cmd", "impeccable") if os.name == "nt" else ("impeccable",)
-    home = pathlib.Path.home()
+    home = pathlib.Path(os.path.expanduser("~"))
     bases = [
         project_dir / ".agents" / "skills" / "impeccable" / "scripts",
         project_dir / ".claude" / "skills" / "impeccable" / "scripts",
@@ -127,6 +167,54 @@ def find_impeccable_cli(project_dir: pathlib.Path) -> str | None:
             if cand.is_file():
                 return str(cand)
     return None
+
+
+def find_impeccable_skill(project_dir: pathlib.Path) -> str | None:
+    home = pathlib.Path(os.path.expanduser("~"))
+    candidates = [
+        project_dir / ".agents" / "skills" / "impeccable" / "SKILL.md",
+        project_dir / ".claude" / "skills" / "impeccable" / "SKILL.md",
+        home / ".agents" / "skills" / "impeccable" / "SKILL.md",
+        home / ".claude" / "skills" / "impeccable" / "SKILL.md",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand.parent)
+    return None
+
+
+def detect_open_design_host() -> tuple[bool, list[str]]:
+    override = os.environ.get("SELCY_OPEN_DESIGN_MCP", "").strip().lower()
+    if override in ("0", "false", "no", "off"):
+        return False, []
+    signals: list[str] = []
+    if override in ("1", "true", "yes", "on"):
+        signals.append("env:SELCY_OPEN_DESIGN_MCP")
+    daemon_url = os.environ.get("OD_DAEMON_URL", "").strip()
+    if daemon_url:
+        signals.append("env:OD_DAEMON_URL")
+    od_data_dir = os.environ.get("OD_DATA_DIR", "").strip()
+    if od_data_dir and pathlib.Path(od_data_dir).is_dir():
+        signals.append("env:OD_DATA_DIR")
+    if shutil.which("od"):
+        signals.append("bin:od")
+    home_od = pathlib.Path(os.path.expanduser("~")) / "open-design" / ".od"
+    if home_od.is_dir():
+        signals.append("dir:~/open-design/.od")
+
+    host, port = "127.0.0.1", 7456
+    if daemon_url:
+        parsed = urllib.parse.urlparse(daemon_url)
+        if parsed.hostname:
+            host = parsed.hostname
+        if parsed.port:
+            port = parsed.port
+    try:
+        with socket.create_connection((host, port), timeout=0.15):
+            signals.append(f"tcp:{host}:{port}")
+    except OSError:
+        pass
+    return bool(signals), signals
 
 
 def scan_specs(project_dir: pathlib.Path) -> list[dict]:
@@ -216,6 +304,17 @@ def cmd_detect(args: argparse.Namespace) -> int:
     runners = {name: shutil.which(name) for name in KNOWN_RUNNERS}
     installed_runners = [name for name, path in runners.items() if path]
     impeccable_cli = find_impeccable_cli(project_dir)
+    impeccable_skill = find_impeccable_skill(project_dir)
+    impeccable_installed = bool(impeccable_cli or impeccable_skill)
+    open_design_detected, open_design_signals = detect_open_design_host()
+    od_backend_id = "open-design-windows" if os.name == "nt" else "open-design"
+    if open_design_detected:
+        recommended_backend = od_backend_id
+        available_options = [od_backend_id, "impeccable-prototype", "static-html-fallback", "declined"]
+    else:
+        recommended_backend = "impeccable-prototype" if impeccable_installed else "static-html-fallback"
+        available_options = ["impeccable-prototype", "static-html-fallback", od_backend_id, "declined"]
+    ratified_backend = read_design_backend(project_dir)
 
     prd_exists = (project_dir / "docs" / "prd.md").is_file()
     tracker_exists = (project_dir / "context" / "progress-tracker.md").is_file()
@@ -273,7 +372,14 @@ def cmd_detect(args: argparse.Namespace) -> int:
         },
         "design": {
             "cadence": cadence,
+            "recommended_cadence": "upfront-all",
+            "backend": ratified_backend,
+            "open_design_detected": open_design_detected,
+            "open_design_signals": open_design_signals,
             "impeccable_cli": impeccable_cli,
+            "impeccable_installed": impeccable_installed,
+            "recommended_backend": recommended_backend,
+            "available_options": available_options,
             "ui_features": ui_features,
             "undesigned_ui_features": undesigned_ui,
             "unapproved_ui_features": unapproved_ui,
@@ -303,7 +409,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     specs = scan_specs(project_dir)
     cadence = args.design_cadence or read_design_cadence(project_dir)
     if cadence == "unset":
-        cadence = existing.get("design_cadence", "per-feature")
+        cadence = existing.get("design_cadence", "upfront-all")
 
     existing_feats = existing.get("features", {})
     features: dict[str, dict] = {}
@@ -383,6 +489,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         if live and live["tracker_completed"]:
             fdata["status"] = "done"
         if live:
+            fdata["needs_design"] = live["needs_design"]
             fdata["has_design_artifacts"] = live["has_design_artifacts"]
             if live["design_declined"]:
                 fdata["design_approved"] = True
@@ -458,6 +565,13 @@ def cmd_update(args: argparse.Namespace) -> int:
     if args.dev_creds is not None:
         state.setdefault("preview", {})["dev_credentials"] = args.dev_creds
 
+    specs = {s["id"]: s for s in scan_specs(project_dir)}
+    for f_id, f_entry in state.get("features", {}).items():
+        live_s = specs.get(f_id)
+        if live_s:
+            f_entry["needs_design"] = live_s["needs_design"]
+            f_entry["has_design_artifacts"] = live_s["has_design_artifacts"]
+
     if args.feature:
         fid = args.feature.lower()
         if not re.match(r"^\d{2}[a-z]?$", fid):
@@ -521,6 +635,11 @@ def cmd_approve_design(args: argparse.Namespace) -> int:
 
     specs = {s["id"]: s for s in scan_specs(project_dir)}
     feats = state.get("features", {})
+    for f_id, f_entry in feats.items():
+        live_s = specs.get(f_id)
+        if live_s:
+            f_entry["needs_design"] = live_s["needs_design"]
+            f_entry["has_design_artifacts"] = live_s["has_design_artifacts"]
     if args.feature.lower() == "all":
         targets = [fid for fid, fd in feats.items() if fd.get("needs_design")]
     else:

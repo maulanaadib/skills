@@ -125,7 +125,7 @@ Check **both** exit code and output text (reject 0-exit CLI usage dumps):
      --project-dir "<project-dir>" --milestone "<slug>" \
      --feature "<NN>" --branch "feat/<NN>-<feat-slug>" --worktree "../wt-<NN>" --defer-review
    ```
-   Merge conflicts abort cleanly and block immediately (`B4`). After each wave merges, run `@selcy-sync`, update state (`orch-state.py update --feature <NN> --status done`), and commit `context/.orchestrator-state.json` before the next `merge-feature`.
+   Merge conflicts abort cleanly and block immediately (`B4`). After each wave merges, reconcile tracker/state directly on `milestone/<slug>` (inline `@selcy-sync` check + `orch-state.py update --feature <NN> --status done` — never spawn a fresh `selcy-builder` subagent session solely to edit two post-merge lines in `context/progress-tracker.md`), and commit `context/.orchestrator-state.json` before the next `merge-feature`.
 2. **Mandatory Progressive Validation Packet (after EVERY merged feature/wave):** per [references/delegation-backends.md](references/delegation-backends.md#3-mandatory-progressive-validation-packet-after-every-feature-or-wave), automatically deliver:
    - Progress map + test/gate counts,
    - Live preview URL verified with `scripts/orch-state.py probe-preview --url <url>` (and persisted right after the first passing probe via `scripts/orch-state.py update "<project-dir>" --preview-url "<url>"`),
@@ -154,6 +154,7 @@ Stop the entire run if `context/progress-tracker.md` is missing/unreadable or 3 
 | "I'll skip `/selcy-design` or start coding `00` while UI prototypes wait so we move faster." | Under `design cadence: upfront-all`, `verify-gate.py` blocks all implementation until every UI prototype is generated and approved (`orch-state.py approve-design`). Silence is never approval. |
 | "I'll summarize the spec in a prompt instead of delegating `/selcy-implement <NN>`." | Paraphrasing strips `/selcy-implement`'s mechanical input-coverage gate and lets builders invent rules unattended. Always delegate pointer-only. |
 | "I'll review with the build model because switching models takes an extra step." | Same-model review shares the builder's blind spots and fails `verify-gate.py`'s `Reviewer-Model` gate. |
+| "The `selcy-builder` subagent returned a transient 503, so I'll fall back to the host's built-in `general` subagent." | Generic host subagents bypass `selcy-builder` / `selcy-reviewer` permission guards (`*.env*` read denial, read-only review enforcement). Retry with bounded backoff or block via `B4` — never route role work to an unscoped generic subagent. |
 | "The feature merged cleanly; I'll just say 'feature 01 done' without probing the preview server." | Engineers cannot validate progress from a blind line. Always probe the preview URL and send the full Progressive Validation Packet. |
 | "The milestone PR is green, so I'll merge it into `main` and deploy automatically." | Merging to `main` and deploying to production are irreversible human boundaries. Always stop at the PR and ask before `/selcy-deploy`. |
 

@@ -37,7 +37,7 @@ Radius increases with surface depth — smaller for inner elements, larger for o
 <DESIGN_REFERENCE_BLOCK>
 <!-- On design-first projects, record:
 design backend: <open-design|open-design-windows|impeccable-prototype|static-html-fallback>
-design cadence: <upfront-all|per-feature>
+design cadence: <upfront-all|per-feature>  (default: upfront-all)
 -->
 
 ## Screens

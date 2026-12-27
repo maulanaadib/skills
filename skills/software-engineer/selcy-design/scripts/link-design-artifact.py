@@ -78,6 +78,21 @@ def resolve_artifact(
     )
 
 
+def find_git_toplevel(project_dir: pathlib.Path) -> pathlib.Path | None:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(project_dir), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return pathlib.Path(proc.stdout.strip()).resolve()
+    except OSError:
+        pass
+    return None
+
+
 def find_headless_chromium() -> str | None:
     env_bin = os.environ.get("CHROMIUM_BIN")
     if env_bin and pathlib.Path(env_bin).is_file():
@@ -130,6 +145,16 @@ def main() -> int:
         action="store_true",
         help="Capture PNG screenshot from an existing HTML file without creating or modifying symlinks (for static-html-fallback or multi-breakpoint captures).",
     )
+    parser.add_argument(
+        "--copy",
+        action="store_true",
+        help="Always materialize design/<link-name> as an in-repo file copy instead of a symlink.",
+    )
+    parser.add_argument(
+        "--symlink",
+        action="store_true",
+        help="Force symlink creation even when the source artifact lies outside the Git repository.",
+    )
     parser.add_argument("--width", type=int, default=1360)
     parser.add_argument("--height", type=int, default=900)
     args = parser.parse_args()
@@ -181,29 +206,42 @@ def main() -> int:
             if link_path.is_symlink() or link_path.exists():
                 link_path.unlink()
 
-            try:
-                target = os.path.relpath(resolved, link_path.parent)
-                link_mode = "relative_symlink"
-            except ValueError:
-                target = str(resolved)
-                link_mode = "absolute_symlink_cross_drive"
+            git_root = find_git_toplevel(project_dir)
+            outside_git_repo = False
+            if git_root is not None:
+                try:
+                    resolved.relative_to(git_root)
+                except ValueError:
+                    outside_git_repo = True
 
-            try:
-                os.symlink(target, link_path)
-            except OSError as exc:
-                # Windows without Developer Mode / admin rights cannot create symlinks; copy and warn.
+            if args.copy or (outside_git_repo and not args.symlink):
                 shutil.copy2(resolved, link_path)
-                link_mode = "copied_fallback"
-                warning = (
-                    f"Symlink creation failed ({exc}); wrote a file copy instead. "
-                    "Record this fallback exception in design/NN-<slug>.md."
-                )
+                target = str(resolved)
+                link_mode = "copied_external_git_safe"
+            else:
+                try:
+                    target = os.path.relpath(resolved, link_path.parent)
+                    link_mode = "relative_symlink"
+                except ValueError:
+                    target = str(resolved)
+                    link_mode = "absolute_symlink_cross_drive"
 
-            if link_mode == "absolute_symlink_cross_drive":
-                warning = (
-                    "Cross-drive symlink used an absolute target; record this portability "
-                    "exception in design/NN-<slug>.md."
-                )
+                try:
+                    os.symlink(target, link_path)
+                except OSError as exc:
+                    # Windows without Developer Mode / admin rights cannot create symlinks; copy and warn.
+                    shutil.copy2(resolved, link_path)
+                    link_mode = "copied_fallback"
+                    warning = (
+                        f"Symlink creation failed ({exc}); wrote a file copy instead. "
+                        "Record this fallback exception in design/NN-<slug>.md."
+                    )
+
+                if link_mode == "absolute_symlink_cross_drive":
+                    warning = (
+                        "Cross-drive symlink used an absolute target; record this portability "
+                        "exception in design/NN-<slug>.md."
+                    )
 
     screenshot_out: str | None = None
     if args.screenshot:

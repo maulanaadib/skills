@@ -8,12 +8,12 @@ description: "Generates per-feature UI mockups through Open Design MCP, Impeccab
 
 ## Overview
 
-The visual-contract half of a UI feature. `/selcy-sdd` writes the spec; this skill produces the approved mockup (via Open Design MCP, **Impeccable** when no Open Design MCP is available, or zero-dependency static HTML); `/selcy-implement` builds to that visual contract. By default, design runs **per feature inside the loop** so each screen reflects real data-model feedback from earlier builds rather than going stale upfront.
+The visual-contract half of a UI feature. `/selcy-sdd` writes the spec; this skill produces the approved mockup (via Open Design MCP, **Impeccable**, or zero-dependency static HTML); `/selcy-implement` builds to that visual contract. By default (`design cadence: upfront-all`), `/selcy-design full` generates the entire UI surface upfront in one warm session for a single human approval before implementation begins; `per-feature` mode (`/selcy-design NN`) remains available when the data model is expected to evolve mid-build.
 
 ## When to Use
 
-- Before `/selcy-implement NN` for any feature (or atomic sub-feature such as `02a`, `04c`) whose `context/feature-specs/NN-*.md` carries a `## Design Reference` section (one feature per chat, never two).
-- Once upfront as `/selcy-design full` after `/selcy-sdd` (or `/selcy-audit`) and before any build, **only** when the engineer explicitly opts into whole-surface batch design on a stable data model (load [references/batch-mode-full.md](references/batch-mode-full.md)).
+- Once upfront as `/selcy-design full` (recommended default under `design cadence: upfront-all`) after `/selcy-sdd` (or `/selcy-audit`) and before any build so the engineer reviews and approves all UI prototypes together (load [references/batch-mode-full.md](references/batch-mode-full.md)).
+- Before `/selcy-implement NN` under `design cadence: per-feature` for any feature (or atomic sub-feature such as `02a`, `04c`) whose `context/feature-specs/NN-*.md` carries a non-empty `## Design Reference` section (one feature per chat, never two).
 
 **When NOT to use:**
 
@@ -43,14 +43,17 @@ This skill supports a clear backend hierarchy so teams can ship high-craft visua
    - Value is `impeccable-prototype` → verify Impeccable skill/CLI availability and follow [references/impeccable-backend.md](references/impeccable-backend.md), labeling every `design/NN-*.md` with `design backend: impeccable-prototype`.
    - Value is `static-html-fallback` → follow [references/static-html-fallback.md](references/static-html-fallback.md) and label every `design/NN-*.md` with `design backend: static-html-fallback`.
    - Value is `pen` or `pen.dev` (retired legacy backend) → **stop and re-ask**. Tell the engineer `pen.dev` is retired, run detection below, ask for confirmation, and update the line via `/selcy-sync` (never silently swap).
-2. **If `design backend:` is not yet recorded:** detect the OS (`Linux`, `macOS`, or `Windows` including `MINGW*`/`MSYS*`), test whether `mcp__open_design__list_projects` responds, and check whether Impeccable is installed (`.agents/skills/impeccable`, `~/.agents/skills/impeccable`, `~/.claude/skills/impeccable`, or `impeccable` on `PATH`):
-   - Linux / macOS + Open Design MCP responds → propose `open-design` (`(recommended)`).
-   - Windows + Open Design MCP responds → propose `open-design-windows` (`(recommended)`).
-   - Open Design MCP missing or unresponsive on any OS → **stop and present explicit options** (never degrade silently):
-     (a) **`impeccable-prototype`** (`(recommended when no Open Design MCP)`) — use [references/impeccable-backend.md](references/impeccable-backend.md) (install in one command with `npx impeccable install` if not yet present) for craft-floor prototyping, responsive PNGs, and 63-rule `impeccable detect` verification,
-     (b) start or install Open Design MCP (see `Step C0` in [references/open-design-backend.md](references/open-design-backend.md) for the port `7456` proxy check on Windows),
-     (c) opt into zero-dependency **`static-html-fallback`** ([references/static-html-fallback.md](references/static-html-fallback.md)), or
-     (d) choose **`DECLINED`** mode below. Never silently fabricate `design/NN-*.md` pretending Open Design ran.
+2. **If `design backend:` is not yet recorded:** detect the OS (`Linux`, `macOS`, or `Windows` including `MINGW*`/`MSYS*`), test whether `mcp__open_design__list_projects` responds, and check whether Impeccable is installed (`.agents/skills/impeccable`, `~/.agents/skills/impeccable`, `~/.claude/skills/impeccable`, or `impeccable` on `PATH`). **Always present explicit backend choices** (never silently lock into Open Design without offering local alternatives, and never degrade silently):
+   - **Condition A — Open Design MCP responds:** present all four choices:
+     (a) **`open-design`** on Linux/macOS or **`open-design-windows`** on Windows (`(recommended for MCP visual exploration)` — guarded by the 2-retry / 6-minute `503` circuit-breaker in [references/open-design-backend.md](references/open-design-backend.md)),
+     (b) **`impeccable-prototype`** — fast local HTML+CSS (~3–5 min/screen) + 63-rule `impeccable detect` WCAG AA audit ([references/impeccable-backend.md](references/impeccable-backend.md); note whether Impeccable is already installed or installable via `npx impeccable install`),
+     (c) **`static-html-fallback`** — zero-dependency self-contained local HTML+CSS prototype ([references/static-html-fallback.md](references/static-html-fallback.md)), or
+     (d) **`DECLINED`** mode below.
+   - **Condition B — Open Design MCP missing or unresponsive on any OS:** present all four choices:
+     (a) **`impeccable-prototype`** (`(recommended when Impeccable is installed or installable)`) — use [references/impeccable-backend.md](references/impeccable-backend.md) (`npx impeccable install` if not yet present) for craft-floor prototyping, responsive PNGs, and 63-rule `impeccable detect` verification,
+     (b) **`static-html-fallback`** (`(recommended on offline or zero-dependency hosts)`) — zero-dependency local HTML+CSS prototype ([references/static-html-fallback.md](references/static-html-fallback.md)),
+     (c) start or install Open Design MCP first (see `Step C0` in [references/open-design-backend.md](references/open-design-backend.md) for the port `7456` proxy check on Windows), or
+     (d) **`DECLINED`** mode below. Never silently fabricate `design/NN-*.md` pretending Open Design ran.
    Ask once per project, then record `design backend: <value>` in `context/ui-context.md`.
 
 **`DECLINED` mode (engineer explicitly skips design):** allowed only when the engineer chooses it intentionally. Write `design/NN-<slug>.md` titled `DECLINED — design skipped, no frame to compare against` stating who declined, when, and why; leave artifact and quality-bar fields empty (never fill template boilerplate claiming gates ran); and surface plainly in the handoff that `/selcy-check review` will have **no reference frame** for render verification on this feature.

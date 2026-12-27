@@ -45,8 +45,35 @@ def parse_sections(text: str) -> dict[str, str]:
     return sections
 
 
+EMPTY_DESIGN_REF_LINE_RE = re.compile(
+    r"^(?:none|n/?a|not\s+applicable)\.?(?:\s*(?:\([^)]*\)|[—–:-]\s*.*))?$",
+    re.I,
+)
+
+
 def strip_html_comments(text: str) -> str:
     return re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
+
+
+def is_empty_design_reference(body: str) -> bool:
+    cleaned = strip_html_comments(body).strip()
+    if not cleaned:
+        return True
+    for raw_line in cleaned.splitlines():
+        ln = raw_line.strip()
+        if not ln:
+            continue
+        ln = re.sub(r"^[-*]\s+", "", ln).strip()
+        ln = re.sub(
+            r"^([_*`]+)(none\.?|n/?a\.?|not\s+applicable\.?)\1(?=\s|$|[.(—–:-])",
+            r"\2",
+            ln,
+            flags=re.I,
+        )
+        ln = ln.strip("_*`").strip()
+        if not EMPTY_DESIGN_REF_LINE_RE.match(ln):
+            return False
+    return True
 
 
 def parse_completed_ids(project_dir: pathlib.Path) -> set[str]:
@@ -154,8 +181,8 @@ def build_wave_plan(
         deps = parse_depends_on(secs, known_ids, sid)
         touches = parse_list_paths(secs.get("touches", ""))
         ctx_needed = parse_list_paths(secs.get("context needed", ""))
-        design_ref_body = strip_html_comments(secs.get("design reference", "")).strip()
-        needs_design = bool(design_ref_body) and design_ref_body.lower() not in ("none", "none.", "- none")
+        design_ref_body = secs.get("design reference", "")
+        needs_design = not is_empty_design_reference(design_ref_body)
         issues[sid] = {
             "id": sid,
             "slug": item["slug"],
