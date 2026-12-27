@@ -4,6 +4,22 @@ All notable changes to the SELCy Agent Skills catalog are documented in this fil
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this catalog follows [Semantic Versioning](https://semver.org/).
 
+## [2.6.1] - 2026-12-27
+
+### Added
+- **Zero-token codebase symbol map (`selcy-implement/scripts/codebase-map.py`):** Python 3 stdlib script (<0.5s, zero LLM tokens, `--max-chars` budget, `--json` mode) listing exported functions, classes, components, and types per directory (shared `core`/`lib` directories prioritized first, tests/docs/vendor directories excluded) so fresh per-feature builders reuse existing project helpers without burning 15–30 blind search turns or duplicating code.
+- **Explicit design-backend detection & Condition A / Condition B choice panels (`orch-state.py detect`, `selcy-sdd`, `selcy-design`, `phase-a-bootstrap.md`):** `orch-state.py detect` now reports `design.open_design_detected`, `design.impeccable_installed`, `design.recommended_backend`, and `design.available_options`; both when Open Design MCP is detected active and when it is absent, SELCy always presents explicit prototyping backend choices (`open-design`/`open-design-windows`, `impeccable-prototype`, `static-html-fallback`, or `declined`) rather than locking into Open Design without offering fast local alternatives.
+- **Open Design `503` / gateway circuit-breaker & Git-safe external artifact copy (`open-design-backend.md`, `link-design-artifact.py`, `agents/selcy-designer.md`):** caps Open Design `503`/gateway retries at 2 retries (~6 minutes total wait) instead of multi-hour `sleep` loops, and automatically materializes external Open Design HTML files as portable in-repo copies (`copied_external_git_safe`) inside Git repositories so pushed branches never carry dangling external symlinks.
+- **Quality-preserving builder & orchestrator efficiency rules (`selcy-implement/SKILL.md`, `selcy-debug/SKILL.md`, `selcy-orchestrator`, `agents/`):** added contract-subordinate module reuse, caller blast-radius `grep` checks before editing shared code, batched package/type shell checks, deferred `.png` raster reads until Step 4 visual verification, and strict bans on falling back to unscoped generic host subagents (`general`) or spawning separate `selcy-builder` sessions solely to edit two post-merge tracker lines.
+- **Regression suite (`tools/test_scripts.py`):** added `TestV261RealCaseImprovements` (5 end-to-end unit tests).
+
+### Changed
+- **Upfront-all UI prototyping as recommended default (`orch-state.py init`, `selcy-sdd`, `selcy-design`, `phase-a-bootstrap.md`, `README.md`):** `/selcy-design full` (`design cadence: upfront-all`) is now the default cadence so all UI prototypes are generated in one warm session and approved once before implementation waves run uninterrupted (`per-feature` remains available when requested).
+
+### Fixed
+- **Annotated `None. (...)` / `N/A — ...` `## Design Reference` parsing & live `needs_design` reconciliation (`orch-state.py`, `wave-plan.py`, `verify-gate.py`):** no-UI specs carrying explanatory notes such as `None. (No UI surface — pure domain contract.)` or `- N/A — CLI only` are now recognized cleanly as `needs_design: false`, and `orch-state.py status`/`update`/`approve-design` refresh `needs_design` live from disk.
+- **`## Models` template & legacy inline-italic parser (`selcy-sdd/templates/progress-tracker.md`, `verify-gate.py`):** updated the SDD tracker template to 3 explicit `- build:` / `- review:` / `- test:` bullets matching `verify-gate.py`, and taught `verify-gate.py` to also parse legacy single-line `_build: ... — review: ... — test: ..._` entries cleanly.
+
 ## [2.6.0] - 2026-12-23
 
 ### Added

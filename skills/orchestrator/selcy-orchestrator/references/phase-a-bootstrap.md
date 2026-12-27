@@ -8,7 +8,7 @@ Run Phase A **once per project**, interactively, after the `context/` bundle is 
    ```bash
    python3 <skill-dir>/scripts/orch-state.py detect "<project-dir>"
    ```
-   Report the detected host (`universal`, `orca`, `t3code`, or `hermes`), state backend (`universal-json` vs optional `hermes-kanban`), installed CLI runners (`opencode`, `claude`, `agy`, `codex`, `gemini`), design tools (`impeccable`), and `pipeline.stage` concisely to the engineer.
+   Report the detected host (`universal`, `orca`, `t3code`, or `hermes`), state backend (`universal-json` vs optional `hermes-kanban`), installed CLI runners (`opencode`, `claude`, `agy`, `codex`, `gemini`), design backend signals (`design.open_design_detected`, `design.impeccable_installed`, `design.available_options`), and `pipeline.stage` concisely to the engineer.
 2. **No `context/` bundle yet:**
    - If `docs/prd.md` is also absent and the idea is still vague, offer **Stage 0 (`/selcy-brainstorm`)** first so the engineer settles problem, audience, and MVP non-goals before SDD.
    - If the engineer has not chosen a bootstrap tier, ask once in plain text as a neutral panel — **full (`/selcy-sdd`) or lite (`/selcy-sdd lite`)?** Offer no pre-marked recommendation and do not infer `lite` from apparent project size; only the engineer decides how deep the interview should be.
@@ -52,18 +52,23 @@ Run Phase A **once per project**, interactively, after the `context/` bundle is 
 ### One-Time Project Prompts (Record Durably in `context/progress-tracker.md` + `context/.orchestrator-state.json`)
 
 1. **Session & skill prefixes + delegation adapter:** derive the project session prefix once from the project directory basename (e.g. `inventory`, `weather-dashboard`), confirm the delegation adapter (`native-subagent`, `cli-runner`, or `orca-worker`), and record the build harness skill prefix (`@`, `/`, or `$`) when using a CLI runner.
-2. **Design cadence (when any spec carries `## Design Reference` and `design cadence:` is not yet in `context/ui-context.md`):**
-   > UI prototype cadence — when should `/selcy-design` generate and send mockups for your approval?
-   > a. **`upfront-all`** — generate ALL UI prototypes upfront (`/selcy-design full`) and wait for your approval before implementing ANY code
-   > b. **`per-feature`** — `(recommended for evolving data models)` generate and approve each UI feature's prototype right before building that feature
-   Record `design cadence: <upfront-all|per-feature>` in `context/ui-context.md` and pass `--design-cadence` to `orch-state.py init`. `verify-gate.py --mode pre-build` enforces this choice mechanically.
+2. **Design backend & cadence (when any spec carries a non-empty `## Design Reference` and `design backend:` / `design cadence:` are not yet in `context/ui-context.md`):**
+   - **Design backend (always offer explicit choices using `orch-state.py detect`'s `design.open_design_detected` & `design.available_options`):**
+     - *If `open_design_detected: true` (Condition A):* offer (a) `open-design` / `open-design-windows` (`(recommended for MCP visual exploration)`, with 2-retry / 6-min `503` circuit-breaker), (b) `impeccable-prototype` (fast local HTML+CSS ~3–5 min/screen + 63-rule WCAG AA audit), (c) `static-html-fallback` (zero-dependency local HTML+CSS), or (d) `declined` (build direct without UI prototypes).
+     - *If `open_design_detected: false` (Condition B):* offer (a) `impeccable-prototype` (`(recommended when Impeccable is installed or installable)`), (b) `static-html-fallback` (`(recommended on offline or zero-dependency hosts)`), (c) start/install Open Design MCP first and re-detect, or (d) `declined`.
+     Record `design backend: <choice>` in `context/ui-context.md`.
+   - **Design cadence (default `upfront-all`):**
+     > UI prototype cadence — when should `/selcy-design` generate and send mockups for your approval?
+     > a. **`upfront-all`** — `(recommended default)` generate ALL UI prototypes upfront (`/selcy-design full`) in one warm session and wait for your single approval before implementing ANY code
+     > b. **`per-feature`** — generate and approve each UI feature's prototype right before building that feature (only for exploratory data models expected to reshape mid-build)
+     Record `design cadence: <upfront-all|per-feature>` in `context/ui-context.md` and pass `--design-cadence` to `orch-state.py init` (defaults to `upfront-all`). `verify-gate.py --mode pre-build` enforces this choice mechanically.
 3. **Concurrency limit (ask once; default `2` if unanswered):**
    > Parallel mode — how many feature builds may run concurrently per wave? (default: 2)
    > a. `1` — serial, one build at a time (safest, slowest wall-clock)
    > b. `2` — `(recommended)` two concurrent builds in isolated git worktrees
    > c. `3` — three concurrent builds (watch provider rate limits above this)
    > d. All ready features in the wave (uncapped — project accepts rate-limit risk)
-4. **Role models (`## Models` in `context/progress-tracker.md`):** ask the engineer once which **exact model IDs** to use for **`build:`**, **`review:`** (must differ from `build:`), and **`test:`** (plus optional `build fallback:`). Never write prose placeholders (such as `host-assigned model` or `selcy-builder subagent`) — `verify-gate.py --mode pre-build` rejects missing/placeholder `build:` and `review:` entries and verifies `Reviewer-Model:` against `review:`. Leave any unanswered slot blank until the engineer names it.
+4. **Role models (`## Models` in `context/progress-tracker.md`):** ask the engineer once which **exact model IDs** to use for **`- build:`**, **`- review:`** (must differ from `build:`), and **`- test:`** (one bullet line per role, matching the `progress-tracker.md` template). Never write prose placeholders (such as `host-assigned model` or `selcy-builder subagent`) — `verify-gate.py --mode pre-build` rejects missing/placeholder `build:` and `review:` entries and verifies `Reviewer-Model:` against `review:`. Leave any unanswered slot blank until the engineer names it.
 
 ### Start the LAN Preview Server & Report Dev Seed Credentials
 

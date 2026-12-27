@@ -15,10 +15,10 @@ What batch mode buys in exchange: one holistic review across the entire product 
 1. **Specs present?** Confirm `context/feature-specs/` exists and contains numbered specs. If missing, stop and name `/selcy-sdd` (or `/selcy-audit`).
 2. **Backend recorded?** Read `context/ui-context.md` for `design backend:`. If missing (or set to retired `pen` / `pen.dev`), run the backend detection + confirmation panel from `SKILL.md` first and record the ratified backend before continuing.
 3. **UI features exist?** Scan all feature specs for `## Design Reference`. If **zero** specs carry `## Design Reference`, stop and report cleanly that this product requires no mockups (not an error).
-4. **Confirm the batch choice:** list all `N` specs carrying `## Design Reference` (number + name), state the staleness-vs-overview trade-off above, and ask one decision panel:
-   - **Per-feature inside the loop (recommended when the data model may evolve during builds)** — `/selcy-design NN` before each `/selcy-implement NN`.
-   - **Batch all `N` features now (`/selcy-design full`)** — for products whose data model is already stable.
-   Continue only if the engineer selects batch mode.
+4. **Confirm the batch choice (if `design cadence: upfront-all` is not already ratified in `context/ui-context.md`):** list all `N` specs carrying a non-empty `## Design Reference` (number + name), state the staleness-vs-overview trade-off above, and ask one decision panel:
+   - **Batch all `N` features upfront now (`/selcy-design full`, recommended default)** — generate every UI prototype in one warm session, approve once, then run builds uninterrupted.
+   - **Per-feature inside the loop (`/selcy-design NN`)** — for exploratory products whose data model is expected to reshape mid-build.
+   Continue when `design cadence: upfront-all` is already ratified or the engineer selects batch mode.
 
 ## Step F1: Kickoff
 

@@ -42,7 +42,9 @@ builder is spawned.
 
 ## Models
 
-_build: <MODEL> — review: <MODEL> — test: <MODEL> — build fallback: <MODEL, optional>_
+- build: <MODEL>
+- review: <MODEL>
+- test: <MODEL>
 
 One line per role, asked once by `/selcy-orchestrator` during Phase A (build,
 review, test) or updated by `/selcy-orchestrator-ops` when provider probing

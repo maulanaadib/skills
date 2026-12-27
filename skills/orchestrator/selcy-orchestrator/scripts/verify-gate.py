@@ -466,12 +466,38 @@ def find_feature_spec(project_dir: pathlib.Path, nn: str) -> pathlib.Path | None
     return matches[0] if matches else None
 
 
+EMPTY_DESIGN_REF_LINE_RE = re.compile(
+    r"^(?:none|n/?a|not\s+applicable)\.?(?:\s*(?:\([^)]*\)|[—–:-]\s*.*))?$",
+    re.I,
+)
+
+
+def is_empty_design_reference(body: str) -> bool:
+    cleaned = re.sub(r"<!--[\s\S]*?-->", "", body).strip()
+    if not cleaned:
+        return True
+    for raw_line in cleaned.splitlines():
+        ln = raw_line.strip()
+        if not ln:
+            continue
+        ln = re.sub(r"^[-*]\s+", "", ln).strip()
+        ln = re.sub(
+            r"^([_*`]+)(none\.?|n/?a\.?|not\s+applicable\.?)\1(?=\s|$|[.(—–:-])",
+            r"\2",
+            ln,
+            flags=re.I,
+        )
+        ln = ln.strip("_*`").strip()
+        if not EMPTY_DESIGN_REF_LINE_RE.match(ln):
+            return False
+    return True
+
+
 def spec_requires_design(spec_path: pathlib.Path) -> bool:
     sections = parse_sections(spec_path.read_text(encoding="utf-8", errors="replace"))
     if "Design Reference" not in sections:
         return False
-    body = sections["Design Reference"].strip()
-    return bool(body) and body.lower() not in ("none", "none.")
+    return not is_empty_design_reference(sections["Design Reference"])
 
 
 DESIGN_CADENCE_RE = re.compile(
@@ -722,9 +748,29 @@ MODEL_PLACEHOLDER_TOKEN_RE = re.compile(
 )
 
 
+def normalize_models_lines(models_body: str) -> str:
+    """Normalize multi-line bullets and legacy single-line italic '_build: X — review: Y_' formats."""
+    normalized: list[str] = []
+    for raw_line in models_body.splitlines():
+        ln = raw_line.strip()
+        if not ln:
+            continue
+        # Unwrap outer single-line markdown emphasis (_..._ or *...*) without touching model-internal underscores
+        m_u = re.match(r"^_(.+)_$", ln)
+        if m_u:
+            ln = m_u.group(1).strip()
+        else:
+            m_a = re.match(r"^\*([^*].+[^*])\*$", ln)
+            if m_a:
+                ln = m_a.group(1).strip()
+        parts = re.split(r"\s+(?:—|--)\s+(?=[A-Za-z][A-Za-z0-9 _-]*\s*:)", ln)
+        normalized.extend(parts)
+    return "\n".join(normalized)
+
+
 def extract_role_model_entry(sections: dict[str, str], role: str) -> tuple[str | None, str | None]:
     """Return (raw_value, first_id_token) for '<role>:' inside '## Models'."""
-    models_body = sections.get("Models", "")
+    models_body = normalize_models_lines(sections.get("Models", ""))
     m = re.search(rf"^\s*(?:[-*]\s*)?{re.escape(role)}\s*:\s*(.+?)\s*$", models_body, re.MULTILINE | re.IGNORECASE)
     if not m:
         return None, None

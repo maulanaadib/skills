@@ -31,9 +31,11 @@ Whichever delegation mode the host uses, **four invariants never relax**:
 
 ### Mode A: Native Host Subagents (Fastest In-Session)
 Use when the active host exposes a subagent tool (Claude Code `Agent`, Antigravity `invoke_subagent`, OpenCode subagent):
-- Spawn one subagent per feature in the wave (up to `concurrency`), pinned to `../wt-<NN>`.
+- Spawn one scoped role subagent (`selcy-builder`, `selcy-designer`, `selcy-reviewer`) per task in the wave (up to `concurrency`), pinned to `../wt-<NN>` for builders.
+- **Never bypass role subagents with an unscoped generic host subagent** (such as OpenCode `general`) on transient `503` / rate-limit errors: generic subagents lack `*.env*` secret-read denials, skill scoping, and read-only review locks. Retry the scoped role subagent with bounded backoff (max 2 retries) or block cleanly via `B4` and report the provider outage.
+- **Never spawn a fresh `selcy-builder` subagent just to edit 2 post-merge lines in `context/progress-tracker.md`:** reconcile lightweight post-merge state directly on `milestone/<slug>` before `orch-state.py update`.
 - Record the subagent/conversation ID via `../scripts/orch-state.py update "<project-dir>" --feature <NN> --session-id <id>` so interrupted runs can resume the same worker.
-- For `/selcy-check review`, spawn a fresh subagent pinned to a different model — if the host's native subagent cannot switch models, fall through to Mode B (`../scripts/runner.py`) or Mode C (Orca cross-agent worker) rather than running a same-model review.
+- For `/selcy-check review`, spawn a fresh `selcy-reviewer` subagent pinned to a different model — if the host's native subagent cannot switch models, fall through to Mode B (`../scripts/runner.py`) or Mode C (Orca cross-agent worker) rather than running a same-model review.
 
 ### Mode B: CLI Runner (`../scripts/runner.py` — Universal Cross-Agent / Cross-Model)
 Use when delegating across different CLIs or models (`opencode`, `claude`, `agy`, `codex`, `gemini`), when the host has no native subagent tool, or under Hermes autopilot. See [runners.md](runners.md) for the live capability matrix, flags, and Windows timeout cleanup.

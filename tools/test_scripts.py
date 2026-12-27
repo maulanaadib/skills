@@ -34,6 +34,7 @@ SECURITY_SCAN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-check" / 
 GENERATE_CI_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-deploy" / "scripts" / "generate-ci.py"
 LINK_DESIGN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-design" / "scripts" / "link-design-artifact.py"
 CHECK_DESIGN_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-design" / "scripts" / "check-design-artifact.py"
+CODEBASE_MAP_PY = REPO_ROOT / "skills" / "software-engineer" / "selcy-implement" / "scripts" / "codebase-map.py"
 BENCHMARK_PY = REPO_ROOT / "tools" / "benchmark_collect.py"
 
 
@@ -2116,6 +2117,246 @@ class TestInstallAgents(unittest.TestCase):
             p_miss = self._run_node("--target", "opencode", "--dest-dir", str(root / "oc3"), "--config", str(empty_cfg), "--dry-run")
             self.assertNotEqual(p_miss.returncode, 0)
             self.assertIn("requires an explicit model", p_miss.stderr)
+
+
+class TestV261RealCaseImprovements(unittest.TestCase):
+    """Regression tests from the live 18-spec Creadra production run."""
+
+    def test_default_upfront_all_cadence_and_design_backend_detection_choices(self) -> None:
+        import os
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = pathlib.Path(td) / "app"
+            (proj / "context" / "feature-specs").mkdir(parents=True)
+            write_tracker(proj)
+            (proj / "context" / "ui-context.md").write_text("# UI Context\n\nTokens here.\n", encoding="utf-8")
+            (proj / "context" / "feature-specs" / "01-ui.md").write_text(
+                "# 01\n\n## Goal\nUI.\n\n## Design Reference\nScreens: Login (1360, 390).\n",
+                encoding="utf-8",
+            )
+
+            # 1. init without --design-cadence or ui-context cadence defaults to upfront-all
+            p_init = run_py(ORCH_STATE_PY, "init", str(proj))
+            self.assertEqual(p_init.returncode, 0, p_init.stdout + p_init.stderr)
+            d_init = json.loads(p_init.stdout)
+            self.assertEqual(d_init["state"]["design_cadence"], "upfront-all")
+
+            # 2. Condition A: Open Design MCP detected -> offers open-design AND local alternatives
+            od_home = pathlib.Path(td) / "home-od"
+            (od_home / "open-design" / ".od").mkdir(parents=True)
+            env_a = os.environ.copy()
+            env_a["SELCY_OPEN_DESIGN_MCP"] = "1"
+            env_a["OD_DATA_DIR"] = str(od_home / "open-design" / ".od")
+            p_det_a = subprocess.run(
+                [sys.executable, str(ORCH_STATE_PY), "detect", str(proj)],
+                capture_output=True, text=True, encoding="utf-8", env=env_a, timeout=30,
+            )
+            self.assertEqual(p_det_a.returncode, 0, p_det_a.stdout + p_det_a.stderr)
+            det_a = json.loads(p_det_a.stdout)["design"]
+            self.assertTrue(det_a["open_design_detected"])
+            expected_od = "open-design-windows" if os.name == "nt" else "open-design"
+            self.assertEqual(det_a["recommended_backend"], expected_od)
+            self.assertIn(expected_od, det_a["available_options"])
+            self.assertIn("impeccable-prototype", det_a["available_options"])
+            self.assertIn("static-html-fallback", det_a["available_options"])
+            self.assertIn("declined", det_a["available_options"])
+
+            # 3. Condition B: Open Design MCP NOT detected -> recommends local backend & lists choices
+            clean_home = pathlib.Path(td) / "home-clean"
+            clean_home.mkdir()
+            env_b = os.environ.copy()
+            env_b["SELCY_OPEN_DESIGN_MCP"] = "0"
+            env_b.pop("OD_DATA_DIR", None)
+            env_b.pop("OD_DAEMON_URL", None)
+            env_b["HOME"] = str(clean_home)
+            env_b["USERPROFILE"] = str(clean_home)
+            env_b["PATH"] = ""
+            env_b.pop("IMPECCABLE_BIN", None)
+            p_det_b = subprocess.run(
+                [sys.executable, str(ORCH_STATE_PY), "detect", str(proj)],
+                capture_output=True, text=True, encoding="utf-8", env=env_b, timeout=30,
+            )
+            self.assertEqual(p_det_b.returncode, 0, p_det_b.stdout + p_det_b.stderr)
+            det_b = json.loads(p_det_b.stdout)["design"]
+            self.assertFalse(det_b["open_design_detected"])
+            self.assertIn(det_b["recommended_backend"], ("impeccable-prototype", "static-html-fallback"))
+            self.assertEqual(det_b["available_options"][0], "impeccable-prototype")
+            self.assertIn("static-html-fallback", det_b["available_options"])
+
+    def test_annotated_none_design_reference_and_live_needs_design_refresh(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = pathlib.Path(td) / "app"
+            (proj / "context" / "feature-specs").mkdir(parents=True)
+            init_git_repo(proj)
+            write_tracker(proj, next_up="- `04a-ai`\n- `04b-pricing`\n- `05-ui`", goal="04a-ai")
+            (proj / "context" / "ui-context.md").write_text(
+                "# UI Context\n\ndesign backend: static-html-fallback\ndesign cadence: per-feature\n",
+                encoding="utf-8",
+            )
+            (proj / "context" / "testing-standards.md").write_text("# Testing\n", encoding="utf-8")
+            (proj / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+
+            spec_04a = proj / "context" / "feature-specs" / "04a-ai.md"
+            spec_04a.write_text(
+                "# 04a\n\n## Goal\nAI.\n\n## Depends On\nNone.\n\n## Touches\n`src/ai/`\n\n"
+                "## Design Reference\n\nNone. (Design-first project; this feature has no UI surface — server/job contracts only.)\n",
+                encoding="utf-8",
+            )
+            spec_04b = proj / "context" / "feature-specs" / "04b-pricing.md"
+            spec_04b.write_text(
+                "# 04b\n\n## Goal\nPricing.\n\n## Depends On\nNone.\n\n## Touches\n`src/pricing/`\n\n"
+                "## Design Reference\n\n- N/A — pure domain contract.\n",
+                encoding="utf-8",
+            )
+            spec_05 = proj / "context" / "feature-specs" / "05-ui.md"
+            spec_05.write_text(
+                "# 05\n\n## Goal\nUI.\n\n## Depends On\nNone.\n\n## Touches\n`src/ui/`\n\n"
+                "## Design Reference\n\nNone of the legacy screens; render new Proposal screen (1360, 390).\n",
+                encoding="utf-8",
+            )
+            git(proj, "add", ".")
+            git(proj, "commit", "-m", "chore: seed")
+
+            # wave-plan, orch-state, and verify-gate must agree: 04a & 04b = False, 05 = True
+            wp = json.loads(run_py(WAVE_PLAN_PY, str(proj)).stdout)
+            by_id = {iss["id"]: iss["needs_design"] for w in wp["waves"] for iss in w["issues"]}
+            self.assertEqual(by_id, {"04a": False, "04b": False, "05": True})
+
+            st = json.loads(run_py(ORCH_STATE_PY, "init", str(proj), "--design-cadence", "per-feature").stdout)["state"]
+            self.assertFalse(st["features"]["04a"]["needs_design"])
+            self.assertFalse(st["features"]["04b"]["needs_design"])
+            self.assertTrue(st["features"]["05"]["needs_design"])
+
+            vg_04a = run_py(VERIFY_GATE_PY, str(proj), "--mode", "pre-build", "--feature", "04a")
+            self.assertEqual(vg_04a.returncode, 0, vg_04a.stdout + vg_04a.stderr)
+
+            # Live refresh: if 05-ui is later edited to "None. (deferred UI)", status & update refresh needs_design
+            spec_05.write_text(
+                "# 05\n\n## Goal\nAPI.\n\n## Design Reference\n\n_None._ (moved UI to 05b)\n",
+                encoding="utf-8",
+            )
+            st_live = json.loads(run_py(ORCH_STATE_PY, "status", str(proj)).stdout)
+            self.assertFalse(st_live["features"]["05"]["needs_design"])
+            self.assertEqual(st_live["summary"]["unapproved_designs"], [])
+            up_live = json.loads(run_py(ORCH_STATE_PY, "update", str(proj), "--feature", "05", "--note", "refreshed").stdout)["state"]
+            self.assertFalse(up_live["features"]["05"]["needs_design"])
+
+    def test_verify_gate_models_single_line_italic_and_sdd_template_three_bullets(self) -> None:
+        tpl_tracker = (
+            REPO_ROOT / "skills" / "software-engineer" / "selcy-sdd" / "templates" / "progress-tracker.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("- build: <MODEL>", tpl_tracker)
+        self.assertIn("- review: <MODEL>", tpl_tracker)
+        self.assertIn("- test: <MODEL>", tpl_tracker)
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = pathlib.Path(td) / "app"
+            (proj / "context" / "feature-specs").mkdir(parents=True)
+            init_git_repo(proj)
+            (proj / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+            (proj / "context" / "testing-standards.md").write_text("# Testing\n", encoding="utf-8")
+            (proj / "context" / "feature-specs" / "01-core.md").write_text(
+                "# 01\n\n## Goal\nCore.\n", encoding="utf-8",
+            )
+            # Legacy single-line italic Models format produced in Creadra commit 27db716
+            write_tracker(
+                proj,
+                next_up="- `01-core`",
+                goal="01-core",
+                models="_build: opencode/muse-ember-1.1-free — review: omniroute/claude-g5.3-flash — test: opencode/muse-ember-1.1-free_\n",
+            )
+            git(proj, "add", ".")
+            git(proj, "commit", "-m", "chore: seed")
+
+            p_ok = run_py(VERIFY_GATE_PY, str(proj), "--mode", "pre-build", "--feature", "01")
+            self.assertEqual(p_ok.returncode, 0, p_ok.stdout + p_ok.stderr)
+
+            # Same-model inline must STILL fail pre-build
+            write_tracker(
+                proj,
+                next_up="- `01-core`",
+                goal="01-core",
+                models="_build: omniroute/same-v1 — review: omniroute/same-v1 — test: omniroute/same-v1_\n",
+            )
+            git(proj, "add", ".")
+            git(proj, "commit", "-m", "chore: same model")
+            p_same = run_py(VERIFY_GATE_PY, str(proj), "--mode", "pre-build", "--feature", "01")
+            self.assertNotEqual(p_same.returncode, 0)
+            self.assertIn("same model", p_same.stdout)
+
+    def test_link_design_artifact_copies_external_file_inside_git_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            od_dir = base / "external-od"
+            od_dir.mkdir()
+            ext_html = od_dir / "login.html"
+            ext_html.write_text("<!doctype html><html><body><h1>Login</h1></body></html>", encoding="utf-8")
+
+            proj = base / "git-app"
+            proj.mkdir()
+            init_git_repo(proj)
+
+            p = run_py(
+                LINK_DESIGN_PY,
+                "--project-dir", str(proj),
+                "--resolved-dir", str(od_dir),
+                "--artifact", "login.html",
+                "--link-name", "01-login-ref.html",
+            )
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            out = json.loads(p.stdout)
+            dest = proj / "design" / "01-login-ref.html"
+            self.assertEqual(out["mode"], "copied_external_git_safe")
+            self.assertTrue(dest.is_file())
+            self.assertFalse(dest.is_symlink())
+            self.assertIn("<h1>Login</h1>", dest.read_text(encoding="utf-8"))
+
+    def test_codebase_map_prioritizes_shared_exports_and_skips_tests_and_context(self) -> None:
+        self.assertTrue(CODEBASE_MAP_PY.is_file(), f"Missing {CODEBASE_MAP_PY}")
+        with tempfile.TemporaryDirectory() as td:
+            proj = pathlib.Path(td) / "app"
+            (proj / "src" / "core" / "auth").mkdir(parents=True)
+            (proj / "src" / "modules" / "pricing").mkdir(parents=True)
+            (proj / "test").mkdir(parents=True)
+            (proj / "context").mkdir(parents=True)
+            init_git_repo(proj)
+
+            (proj / "src" / "core" / "auth" / "session.ts").write_text(
+                "export async function getSession() { return null; }\n"
+                "export type AuthUser = { id: string };\n"
+                "function _internalOnly() {}\n",
+                encoding="utf-8",
+            )
+            (proj / "src" / "modules" / "pricing" / "calc.py").write_text(
+                "class PricingEngine:\n    pass\n\ndef compute_total(x):\n    return x\n",
+                encoding="utf-8",
+            )
+            (proj / "src" / "modules" / "pricing" / "calc.test.ts").write_text(
+                "export function shouldNotAppearInMap() {}\n",
+                encoding="utf-8",
+            )
+            (proj / "test" / "helper.ts").write_text(
+                "export function testFixtureShouldSkip() {}\n",
+                encoding="utf-8",
+            )
+            git(proj, "add", ".")
+            git(proj, "commit", "-m", "seed code")
+
+            p = run_py(CODEBASE_MAP_PY, str(proj))
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("src/core/auth/: getSession, AuthUser", p.stdout)
+            self.assertIn("src/modules/pricing/: PricingEngine, compute_total", p.stdout)
+            self.assertNotIn("shouldNotAppearInMap", p.stdout)
+            self.assertNotIn("testFixtureShouldSkip", p.stdout)
+            self.assertNotIn("_internalOnly", p.stdout)
+            # Shared core/ directory appears before feature modules/
+            self.assertLess(p.stdout.index("src/core/auth/"), p.stdout.index("src/modules/pricing/"))
+
+            p_json = run_py(CODEBASE_MAP_PY, str(proj), "--json")
+            self.assertEqual(p_json.returncode, 0, p_json.stdout + p_json.stderr)
+            d_json = json.loads(p_json.stdout)
+            self.assertTrue(d_json["ok"])
+            self.assertGreaterEqual(len(d_json["directories"]), 2)
 
 
 if __name__ == "__main__":

@@ -24,11 +24,11 @@ It is the greenfield door. On a codebase that already exists, the door is `/selc
 
 ## The design question the interview must ask
 
-A product with a user-facing surface has a **build order** question that only the engineer can settle: does the project design its screens in Open Design before building them, or does it build directly from the spec's written description?
+A product with a user-facing surface has a **build order and prototyping backend** question that only the engineer can settle: does the project prototype its screens upfront before coding, and which prototyping backend should render them?
 
 Ask it once, at the stage that covers the product's surfaces, as a panel:
 
-- **Design first (recommended when the product has more than one or two distinct screens, or when the engineer wants mockups to review before code is written).** Every feature spec that renders a screen then carries a `## Design Reference` section, `/selcy-design` runs per feature before `/selcy-implement`, and one Open Design project accumulates the whole product's screens. The cost is one extra step per UI feature; the payoff is that the engineer sees and approves the screen before code exists, and the builder builds to a seen design instead of an imagined one.
+- **Design first, upfront-all (`/selcy-design full`, recommended default when the product has more than one or two distinct screens, or when the engineer wants mockups to review before code is written).** Every feature spec that renders a screen carries a `## Design Reference` section (`None.` for no-UI features), the engineer chooses the prototyping backend explicitly (`open-design` / `open-design-windows` when Open Design MCP is active, `impeccable-prototype` for fast local HTML+CSS + 63-rule WCAG AA check, or `static-html-fallback` for zero-dependency local HTML — always presenting all alternatives whether Open Design MCP is detected or absent), and `/selcy-design full` generates all UI prototypes upfront in one warm session for a single human approval before implementation begins (`per-feature` cadence remains available if the engineer explicitly wants prototypes drawn just before each feature).
 - **Build directly (recommended when the product is API-only, or has a single utility screen the spec already pins down completely).** Specs carry no `## Design Reference`; `/selcy-design` is never invoked.
 
 Record the answer in state. It decides whether feature specs carry a `## Design Reference` (see the minimum spec density floor below), not whether the loop works — both modes are first class. Never answer this for the engineer; a design-first loop imposed silently is extra work per feature the engineer never asked for, and a build-direct loop imposed on a visual product is how "great design, mismatched implementation" happens.
@@ -39,7 +39,7 @@ This is the workflow the generated files are shaped for. Read it as the contract
 
 1. New chat. Run `/selcy-implement <feature>` (or just ask: read `context/feature-specs/NN-name.md` and build it).
 2. The builder reads `AGENTS.md` at the project root, which sends it to the context files in order, then the one feature spec.
-3. **When the spec carries a `## Design Reference`, `/selcy-design` runs first, in its own chat, before the builder.** It appends the feature's screens to the project's single Open Design project, exports `-ref.html` + PNG, and writes `design/NN-*.md`. The builder then reads both the spec and the design note.
+3. **When UI features carry a non-empty `## Design Reference`, `/selcy-design full` runs once upfront before implementation (recommended default `design cadence: upfront-all`), or `/selcy-design NN` runs before that feature under `per-feature` cadence.** It exports `design/NN-<slug>-ref.html` + PNG screenshots and writes `design/NN-*.md` using the chosen backend (`open-design`, `impeccable-prototype`, or `static-html-fallback`). After the engineer approves, each builder reads both the spec and the approved design note.
 4. It builds. Nothing else in the bundle is in scope for that chat.
 5. It updates `context/progress-tracker.md` (completed, in progress, next up, open questions, session notes).
 6. You close the chat. Open a new one. Next feature spec. Same pattern.

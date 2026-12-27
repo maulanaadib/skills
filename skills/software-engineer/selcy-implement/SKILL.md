@@ -55,9 +55,12 @@ Read `AGENTS.md` at the project root, `context/progress-tracker.md`, and the **s
 
 **Read `context/debt.md` for the modules this feature touches, before you build.** `debt.md` is a bundle file the read order names: it holds pre-existing bugs and per-module gotchas, each owned by a feature or module. Before writing code, list the modules the spec's `## Touches` / `## Named services and surfaces` names, then check `debt.md` for each — `selcy-debt <module>` is the filtered read. A gotcha recorded there was paid for by an earlier chat; not reading it means paying for it again. If `debt.md` does not exist yet, say so in one line and continue — nothing is owed, the ledger is just empty. Never fix a row while building: it is out of scope, and `/selcy-debt` is what records it.
 
-**Strict anti-compaction read rules:**
+**Strict anti-compaction & turn-efficiency rules:**
+- **Run the zero-token codebase symbol map once before searching `src/`:** execute `python3 <skill-dir>/scripts/codebase-map.py "<project-dir>"` (<0.5s, zero LLM tokens) so you immediately see every existing exported helper, service, domain type, and UI component per folder without burning 15–30 blind `ls`/`grep` turns.
 - Do **not** read other feature specs. They are out of scope, and reading them invites scope creep.
 - Do **not** read other features' `test/*.test.js` files before implementing — read `test/helpers.*` only if reusing shared fixtures, and read only the existing `src/` files named in `## Touches` or directly imported by this feature.
+- **Batch package/type lookups and shell checks:** inspect installed package `.d.ts` files or run verification checks in one combined shell command (or via an available documentation MCP such as Context7) rather than dozens of single-line `grep`/`sed`/`ls` turns that each pay a full LLM round-trip.
+- **Defer raster `.png` image reads until Step 4 visual verification:** during Step 1–3 coding, read `design/<NN>-*-ref.html` and `design/<NN>-*.md` (exact DOM structure and CSS custom-property tokens) instead of loading multi-hundred-KB `.png` screenshots into chat history early where they re-bill across every subsequent turn. Load `.png` files once at Step 4 when comparing live UI renders.
 - Do **not** spend multiple turns probing tool/shell quirks in temporary directories when the standard test/runtime command is already settled in `package.json` or `context/testing-standards.md`.
 
 The standards files (architecture, security, error handling, testing, data model) are contracts. A feature may add to them, never relax them. If a spec contradicts a standards file, the standards file wins, and you say so rather than building the contradiction.
@@ -210,7 +213,11 @@ Follow the standards files. They are not suggestions. In particular:
 
 Respect `## Scope Limits`. It lists what the feature deliberately does not do. "Do not add persistence yet" is the line that stops a canvas feature from becoming a persistence feature. If the build seems to need something the scope limits exclude, that is an owed decision, not a license to expand.
 
-**Build the smallest complete change.** The best code is the code never written. Before writing anything new, take the first option that fully works, in order: does it need to exist at all — skip the flexibility nobody asked for; does this codebase already have it (a helper, a component, a pattern) — use it the way the surrounding code does; does the standard library or the platform do it — use it; is an installed dependency enough — never add a dependency for a few lines. The shortest working diff wins, once you know everything it must touch. No abstraction, wrapper, option, or "for later" code that the spec did not ask for; keep the structure and conventions the codebase already has.
+**Reuse existing project modules & avoid duplicate boilerplate (100% subordinate to SELCy contracts).** Fulfill every requirement in the feature spec, `architecture-standards.md`, `security-standards.md`, `error-handling.md`, `testing-standards.md`, and `design/<NN>-*-ref.html` in full — never cut a specified behavior, UI state (`loading`, `empty`, `error`), validation rule, or required test in the name of brevity. To implement that full contract cleanly without duplicate helpers or speculative bloat:
+1. Check the Step 1 `scripts/codebase-map.py` output first: if a shared helper, error envelope, auth guard, formatter, or UI primitive already exists in `src/`, reuse it the way surrounding code does instead of writing a second copy.
+2. Prefer standard library / native platform features and dependencies already listed in `architecture-context.md` / `package.json`; never add a new third-party package for a few lines of logic.
+3. Do not invent single-caller wrapper layers, speculative configuration flags, or `"for later"` abstractions outside `architecture-standards.md` and the current spec.
+4. **Caller blast-radius check:** before changing the signature, return shape, or behavior of any function/type already imported elsewhere, `grep` all callers across `src/` and `test/` in one batched command and update affected callers and tests in the same commit.
 
 A shortcut taken on purpose is honest only when you also write down where it breaks. When you deliberately choose the smaller solution over the robust one, mark it in the code:
 

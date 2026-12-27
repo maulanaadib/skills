@@ -126,6 +126,8 @@ input from Step 0, not a sanitized stand-in that never triggered the bug.
 
 The smallest change that removes the cause. Not the symptom: if the cause is a missing validation, the fix adds the validation, it does not catch the resulting error downstream.
 
+**Caller blast-radius check before editing shared code:** before changing any shared function, method signature, return value, or exported type, `grep` every caller across the repository in one batched command (and check the project's exported symbol map via `../selcy-implement/scripts/codebase-map.py` when orienting in an unfamiliar module) so fixing one caller never breaks another.
+
 One change. Then verify. If the fix does not work, revert it and return to Step 3 with the new evidence; do not stack changes until something happens to work.
 
 ### Step 5: Verify
