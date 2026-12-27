@@ -1,6 +1,6 @@
 # SELCy Skills
 
-[![Version](https://img.shields.io/badge/version-2.6.1-0f172a?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.6.2-0f172a?style=flat-square)](CHANGELOG.md)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-14%20skills-2563eb?style=flat-square)](https://agentskills.io/)
 [![CI](https://img.shields.io/github/actions/workflow/status/maulanaadib/skills/validate-skills.yml?branch=main&label=CI&style=flat-square)](.github/workflows/validate-skills.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
@@ -316,7 +316,7 @@ Every push and pull request touching `skills/`, `tools/`, `docs/`, or `README.md
 
 ## Documentation & License
 
-- **[Changelog](CHANGELOG.md)** — Release history (`v2.6.1` upfront-all design default, explicit backend choices, `codebase-map.py` & real-case fixes, `v2.6.0` portable role agents & installer, `v2.5.0` stale/worktree/closeout hardening, `v2.4.4` split & Models/provenance gates, `v2.4.3` optional versioned-docs check, `v2.4.2` Phase A ordering & per-lens CLI fan-out, `v2.4.1` anti-wipe gates, `v2.4.0` universal orchestrator, `v2.3.0` Impeccable integration)
+- **[Changelog](CHANGELOG.md)** — Release history (`v2.6.2` milestone context-diff fix, `design_session_id` tracking & live-audit guardrails, `v2.6.1` upfront-all design default, explicit backend choices, `codebase-map.py` & real-case fixes, `v2.6.0` portable role agents & installer, `v2.5.0` stale/worktree/closeout hardening, `v2.4.4` split & Models/provenance gates, `v2.4.3` optional versioned-docs check, `v2.4.2` Phase A ordering & per-lens CLI fan-out, `v2.4.1` anti-wipe gates, `v2.4.0` universal orchestrator, `v2.3.0` Impeccable integration)
 - **[Orchestrator Runbook](docs/orchestrator-runbook.md)** — End-to-end orchestration setup and delegation adapters
 - **[Adoption Guide](docs/adoption-guide.md)** — Three-stage team rollout guide
 - **[Benchmark Protocol](docs/benchmark-round3.md)** — Controlled A/B evaluation harness
