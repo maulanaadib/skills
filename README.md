@@ -1,6 +1,6 @@
 # SELCy Skills
 
-[![Version](https://img.shields.io/badge/version-2.6.0-0f172a?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.6.1-0f172a?style=flat-square)](CHANGELOG.md)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-14%20skills-2563eb?style=flat-square)](https://agentskills.io/)
 [![CI](https://img.shields.io/github/actions/workflow/status/maulanaadib/skills/validate-skills.yml?branch=main&label=CI&style=flat-square)](.github/workflows/validate-skills.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
@@ -36,7 +36,7 @@ SELCy separates planning, UI prototyping, implementation, verification, and cros
 
 - **One interview, durable contracts:** `/selcy-sdd` settles product scope, stack, architecture boundaries, security rules, error shapes, testing standards, and data models up front into `context/` plus a 2-tier `AGENTS.md` routing map.
 - **Mechanical gates over prompt promises:** `verify-gate.py`, `check-design-artifact.py`, `wave-plan.py`, `milestone-git.py`, `security-scan.py`, and `orch-state.py` block builds when specs are stale, prototypes are unapproved, review models match build models, or protected files are deleted.
-- **Design-to-code parity:** `/selcy-design` generates visual HTML/PNG contracts (`Open Design MCP`, **[Impeccable](https://github.com/pbakaus/impeccable)**, or zero-dependency `static-html-fallback`), enforces `design cadence: upfront-all | per-feature`, and checks live CSS hex tokens against ratified prototypes.
+- **Design-to-code parity:** `/selcy-design` defaults to `upfront-all` (`/selcy-design full`), always presents explicit backend choices (`Open Design MCP` with a 6-minute `503` circuit-breaker, **[Impeccable](https://github.com/pbakaus/impeccable)**, zero-dependency `static-html-fallback`, or `declined`), copies external HTML artifacts into Git cleanly, and checks live CSS hex tokens against ratified prototypes.
 - **Four-layer anti-wipe safety:** Mandatory initial seed commit (`chore: seed SELCy context bundle`), non-destructive `.scaffold-tmp` project setup, uncommitted/committed deletion checks in `verify-gate.py`, and regression coverage prevent `00-project-setup` from wiping `AGENTS.md`, `context/`, `design/`, or `docs/`.
 - **Agent-agnostic orchestration:** `/selcy-orchestrator` auto-detects your host and pipeline stage via `context/.orchestrator-state.json`, delegates isolated `../wt-<NN>` worktree waves, delivers a probed **Progressive Validation Packet** after each merged feature/wave, and stops at a human-gated PR into `main`.
 
@@ -88,7 +88,7 @@ flowchart LR
     H["/selcy-audit<br/>existing codebase"] --> C
     K["/selcy-sdd change<br/>deliberate change"] --> C
 
-    A --> B["/selcy-design<br/>per-feature or full upfront"]
+    A --> B["/selcy-design full<br/>upfront-all default or per-feature"]
     B --> C["/selcy-implement<br/>one feature per chat"]
     C --> D["/selcy-check<br/>verify · review · security"]
     C --> E["/selcy-test<br/>spec-traced suite"]
@@ -141,8 +141,8 @@ Two categories under `skills/`: **12 `software-engineer` skills** (the spec-driv
 | [`selcy-brainstorm`](skills/software-engineer/selcy-brainstorm/SKILL.md) | Pre-SDD *(optional)* | Turns a rough idea into a concrete `docs/prd.md` (problem, audience, MVP boundary, explicit non-goals) without touching `context/`. |
 | [`selcy-sdd`](skills/software-engineer/selcy-sdd/SKILL.md) | Bootstrap / Change | Runs a frontier-based design-tree interview once at project start, locks `design cadence`, and generates `AGENTS.md`, `context/`, and `NN-*.md` specs. Includes `lite`, `resume`, `specs`, `context`, and `change` (blast-radius + atomic split limits) modes. |
 | [`selcy-audit`](skills/software-engineer/selcy-audit/SKILL.md) | Brownfield Entry | Reverse-engineers a `context/` bundle from real source code, schemas, routes, and CI without inventing facts; includes read-only `verify` mode with `git ls-files` tracked vendor/artifact hygiene checks. |
-| [`selcy-design`](skills/software-engineer/selcy-design/SKILL.md) | UI Contract | Produces `design/NN-<slug>-ref.html`, desktop/mobile PNG captures, and `design/NN-<slug>.md` via Open Design MCP, **Impeccable** (`impeccable-prototype`), or `static-html-fallback`, validated by `check-design-artifact.py`. Supports `full` upfront batch mode. |
-| [`selcy-implement`](skills/software-engineer/selcy-implement/SKILL.md) | Feature Build | Builds one feature spec per chat after running the mechanical input-coverage gate, checking live `Check When Done` criteria, updating `progress-tracker.md`, and committing cleanly. |
+| [`selcy-design`](skills/software-engineer/selcy-design/SKILL.md) | UI Contract | Defaults to `full` upfront batch mode (`upfront-all`; `per-feature` still supported). Always offers explicit choices across Open Design MCP (with 6-minute `503` circuit-breaker), **Impeccable** (`impeccable-prototype`), `static-html-fallback`, or `declined`. Produces Git-portable `design/NN-<slug>-ref.html`, desktop/mobile PNG captures, and `design/NN-<slug>.md`, validated by `check-design-artifact.py`. |
+| [`selcy-implement`](skills/software-engineer/selcy-implement/SKILL.md) | Feature Build | Builds one feature spec per chat using `scripts/codebase-map.py` (<0.5s zero-token export map) to reuse existing helpers, gates mechanically on input coverage, defers `.png` reads until visual verification, checks live `Check When Done` criteria, updates `progress-tracker.md`, and commits cleanly. |
 | [`selcy-check`](skills/software-engineer/selcy-check/SKILL.md) | Verification Gate | Never edits app code. Offers `verify` (live app check against spec), `review` / `review milestone <slug>` (distinct-model 4-lens + standing DoD review), `security` (`security-scan.py` + STRIDE threat model in `docs/CHECK.md`), and `both`. |
 | [`selcy-test`](skills/software-engineer/selcy-test/SKILL.md) | Test Suite | Writes unit, component, API, and E2E tests traced directly to `## Check When Done` and `testing-standards.md`, scoped from uncommitted changes or feature commit ranges. |
 | [`selcy-debug`](skills/software-engineer/selcy-debug/SKILL.md) | Investigation | Reproduces failures on demand (scratch probes under `/tmp` / `os.tmpdir()`), isolates root causes one hypothesis at a time, applies the smallest fix, and hands off a regression test. |
@@ -172,12 +172,13 @@ Two categories under `skills/`: **12 `software-engineer` skills** (the spec-driv
 
 ### 2. Visual Contract (`/selcy-design`)
 
-- Triggered for any feature spec carrying `## Design Reference` (or all UI features at once via `/selcy-design full` under `design cadence: upfront-all`).
-- Selects a single backend recorded in `context/ui-context.md`:
-  1. `open-design` / `open-design-windows` (when Open Design MCP is active),
-  2. `impeccable-prototype` (recommended no-MCP path using **[Impeccable](https://github.com/pbakaus/impeccable)** Surface Modes + `impeccable detect`), or
-  3. `static-html-fallback` (zero-dependency portable quality bar).
-- Outputs `design/NN-<slug>-ref.html`, desktop (`1360x900`) and mobile (`390x844`) PNG screenshots via `link-design-artifact.py`, and `design/NN-<slug>.md`, verified deterministically by `check-design-artifact.py` (anti-slop checks, hex token alignment, table-column `<thead>`/`<tbody>` parity, and favicon/size budgets).
+- Triggered for any feature spec carrying a non-empty `## Design Reference` (defaults to `upfront-all` via `/selcy-design full` so all UI prototypes are approved once before coding; `per-feature` remains available for exploratory data models).
+- Always presents explicit backend choices whether Open Design MCP is detected on the host or absent, recorded in `context/ui-context.md`:
+  1. `open-design` / `open-design-windows` (with a 2-retry / 6-minute `503` circuit-breaker),
+  2. `impeccable-prototype` (fast local HTML+CSS using **[Impeccable](https://github.com/pbakaus/impeccable)** Surface Modes + 63-rule `impeccable detect`),
+  3. `static-html-fallback` (zero-dependency portable quality bar), or
+  4. `declined` (build directly from spec without UI prototypes).
+- Outputs Git-portable `design/NN-<slug>-ref.html` (copies external artifacts inside Git repos instead of dangling symlinks), desktop (`1360x900`) and mobile (`390x844`) PNG screenshots via `link-design-artifact.py`, and `design/NN-<slug>.md`, verified deterministically by `check-design-artifact.py` (anti-slop checks, hex token alignment, table-column `<thead>`/`<tbody>` parity, and favicon/size budgets).
 
 ### 3. Single-Feature Execution & Gates (`/selcy-implement`, `/selcy-check`, `/selcy-test`)
 
@@ -208,7 +209,7 @@ Two categories under `skills/`: **12 `software-engineer` skills** (the spec-driv
 
 ### How It Runs
 
-1. **Auto-Detect (`scripts/orch-state.py detect`):** Identifies host environment (`universal`, `orca`, `t3code`, or `hermes`), installed CLI runners (`opencode`, `claude`, `agy`, `codex`, `gemini`), UI design tooling, `design cadence`, and exact pipeline stage (`empty`, `prd-only`, `needs-bootstrap`, `needs-upfront-design`, `ready-for-waves`, `ready-for-milestone-review`, `ready-for-finish`).
+1. **Auto-Detect (`scripts/orch-state.py detect`):** Identifies host environment (`universal`, `orca`, `t3code`, or `hermes`), installed CLI runners (`opencode`, `claude`, `agy`, `codex`, `gemini`), UI design tooling (`open_design_detected`, `impeccable_installed`, `available_options`), `design cadence` (defaulting to `upfront-all`), and exact pipeline stage (`empty`, `prd-only`, `needs-bootstrap`, `needs-upfront-design`, `ready-for-waves`, `ready-for-milestone-review`, `ready-for-finish`).
 2. **Interactive Human Gates vs. Isolated Delegation:**
    - *Direct in conversation:* `/selcy-brainstorm`, `/selcy-sdd` / `/selcy-audit` / `/selcy-sdd change`, UI prototype approval (`orch-state.py approve-design`), owed decisions, milestone PR merge, and optional `/selcy-deploy`.
    - *Delegated in `../wt-<NN>` worktrees:* `/selcy-implement <NN>`, `/selcy-debug` (up to 2 rounds on contract bugs), `/selcy-check`, `/selcy-test`, `/selcy-debt record`, and `/selcy-sync` via native subagents, Orca workers, or `scripts/runner.py`.
@@ -315,7 +316,7 @@ Every push and pull request touching `skills/`, `tools/`, `docs/`, or `README.md
 
 ## Documentation & License
 
-- **[Changelog](CHANGELOG.md)** — Release history (`v2.6.0` portable role agents & installer, `v2.5.0` stale/worktree/closeout hardening, `v2.4.4` split & Models/provenance gates, `v2.4.3` optional versioned-docs check, `v2.4.2` Phase A ordering & per-lens CLI fan-out, `v2.4.1` anti-wipe gates, `v2.4.0` universal orchestrator, `v2.3.0` Impeccable integration)
+- **[Changelog](CHANGELOG.md)** — Release history (`v2.6.1` upfront-all design default, explicit backend choices, `codebase-map.py` & real-case fixes, `v2.6.0` portable role agents & installer, `v2.5.0` stale/worktree/closeout hardening, `v2.4.4` split & Models/provenance gates, `v2.4.3` optional versioned-docs check, `v2.4.2` Phase A ordering & per-lens CLI fan-out, `v2.4.1` anti-wipe gates, `v2.4.0` universal orchestrator, `v2.3.0` Impeccable integration)
 - **[Orchestrator Runbook](docs/orchestrator-runbook.md)** — End-to-end orchestration setup and delegation adapters
 - **[Adoption Guide](docs/adoption-guide.md)** — Three-stage team rollout guide
 - **[Benchmark Protocol](docs/benchmark-round3.md)** — Controlled A/B evaluation harness
