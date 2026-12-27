@@ -241,6 +241,7 @@ Run, in order:
 2. Lint and typecheck.
 3. The test suite, if `testing-standards.md` requires tests for this feature.
 4. If `design/<NN>-*-ref.html` exists, run `check-design-artifact.py "<project-dir>" --feature <NN> --strict-tokens --verify-live-css <ui-src-dir>` and record the compliance note in `docs/CHECK.md` before committing (enforced by `verify-gate.py --mode post-build`).
+5. **Clean up disposable runtime resources:** stop and remove any temporary Docker containers (e.g., per-worktree disposable Postgres via `docker rm -f <container>`), temporary background dev servers, and scratch files under `/tmp` / `os.tmpdir()` that **this** build started before committing/handing off. Never remove shared services or another worktree's active container.
 
 A red item is a stop condition, not a thing to commit around. Fix it before Step 6. If an item cannot pass because the spec itself is wrong, that is an owed decision: go back to Step 2, do not silently build something else.
 
@@ -367,6 +368,7 @@ Keep it short. It is a handoff, not a summary of the project.
 - [ ] Step 1 internal-consistency check and Step 2 mechanical input-coverage gate passed (zero ungrounded invented values).
 - [ ] Non-trivial third-party APIs verified against installed versions/types; `context/debt.md` checked for touched modules.
 - [ ] Every `## Check When Done` item, lint, typecheck, and required test suite passed on a real run; anti-slop grep ran.
+- [ ] Disposable test containers, temporary dev servers, and scratch files started by this build were stopped/removed (shared and sibling worktree containers untouched).
 - [ ] `context/progress-tracker.md` updated (with ISO timestamp), feature committed on the spec-named branch, and tagged `feat-<NN>`.
 
 ## Portability
