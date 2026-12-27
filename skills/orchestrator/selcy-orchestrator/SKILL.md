@@ -93,7 +93,7 @@ Persist every session ID, design approval, preview URL, and block reason to `con
    python3 <skill-dir>/scripts/verify-gate.py "<project-dir>" --mode pre-build --feature <NN>
    ```
    - **Upfront-all cadence (`design cadence: upfront-all`):** `verify-gate.py` mechanically blocks **every** feature until **all** UI features (`needs_design: true`) have passing `design/XX-*.md` + `-ref.html` + `.png` (`check-design-artifact.py`) **and** explicit engineer approval (`orch-state.py approve-design --feature all`). Never jump to code before the engineer sees and approves all prototypes.
-   - **Per-feature cadence (`design cadence: per-feature`):** load [references/design-and-scouts.md](references/design-and-scouts.md#design-runner-and-handoff-gates), run `@selcy-design <NN>`, verify with `check-design-artifact.py`, obtain explicit engineer approval (`orch-state.py approve-design --feature <NN>`), commit artifacts on `milestone/<slug>`, and re-run `pre-build`.
+   - **Per-feature cadence (`design cadence: per-feature`):** load [references/design-and-scouts.md](references/design-and-scouts.md#design-runner-and-handoff-gates), check `design_session_id` in `context/.orchestrator-state.json` (never spawn a duplicate `selcy-designer` while one is already active — persist it via `orch-state.py update --feature <NN> --status designing --design-session-id <id>`, never inside free-text `--note`), run `@selcy-design <NN>`, verify with `check-design-artifact.py`, obtain explicit engineer approval (`orch-state.py approve-design --feature <NN>`), commit artifacts on `milestone/<slug>`, and re-run `pre-build`.
    - If `verify-gate.py` flags a `_stale:_` spec or missing `build:` model, block (`B4`) and ask the engineer.
 4. For large read-only triage (failed logs, overlap checks, `context/` diff audits), use cheap read-only scouts per [references/design-and-scouts.md](references/design-and-scouts.md#read-only-scouts).
 
@@ -129,7 +129,7 @@ Check **both** exit code and output text (reject 0-exit CLI usage dumps):
 2. **Mandatory Progressive Validation Packet (after EVERY merged feature/wave):** per [references/delegation-backends.md](references/delegation-backends.md#3-mandatory-progressive-validation-packet-after-every-feature-or-wave), automatically deliver:
    - Progress map + test/gate counts,
    - Live preview URL verified with `scripts/orch-state.py probe-preview --url <url>` (and persisted right after the first passing probe via `scripts/orch-state.py update "<project-dir>" --preview-url "<url>"`),
-   - Local dev login credentials (or explicit *"No login required yet"*),
+   - Local dev login credentials (or explicit *"No login required yet"* — immediately refresh `preview.dev_credentials` via `scripts/orch-state.py update "<project-dir>" --dev-creds "<local dev login>"` once the auth feature lands so it never stays stale),
    - 2–4 plain-language *"What to look for and try"* steps with direct routes,
    - For UI features: `check-design-artifact.py --feature <NN> --verify-live-css <ui-src-dir>` parity result + side-by-side Prototype vs Live desktop (`1360x900`) and mobile (`390x844`) PNGs.
 3. **Consolidated milestone gate (once before PR into `main`):**
@@ -166,6 +166,7 @@ Stop the entire run if `context/progress-tracker.md` is missing/unreadable or 3 
 - Forking sibling `-r2` build sessions instead of resuming the single recorded `session_id`.
 - Editing `context/` contracts to match buggy code instead of blocking on an owed decision.
 - Running `00-project-setup` before `AGENTS.md` and `context/` are committed in git, or letting any build commit delete protected SELCy files (`AGENTS.md`, `context/`, `design/`, `docs/prd.md`).
+- Running raw `cat` or unmasked dumps on client auth config files (e.g., `~/.claude/settings.json`, `~/.codex/auth.json`, token files) that leak API keys into session logs.
 
 ## Verification
 

@@ -433,6 +433,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             "has_design_artifacts": s["has_design_artifacts"],
             "design_approved": bool(prev.get("design_approved", False) or s["design_declined"]),
             "design_approved_at": prev.get("design_approved_at"),
+            "design_session_id": prev.get("design_session_id"),
             "session_id": prev.get("session_id"),
             "review_session_id": prev.get("review_session_id"),
             "test_session_id": prev.get("test_session_id"),
@@ -588,6 +589,7 @@ def cmd_update(args: argparse.Namespace) -> int:
                 "has_design_artifacts": False,
                 "design_approved": False,
                 "design_approved_at": None,
+                "design_session_id": None,
                 "session_id": None,
                 "review_session_id": None,
                 "test_session_id": None,
@@ -601,6 +603,8 @@ def cmd_update(args: argparse.Namespace) -> int:
                 entry["block_reason"] = None
         if args.session_id is not None:
             entry["session_id"] = args.session_id
+        if args.design_session_id is not None:
+            entry["design_session_id"] = args.design_session_id
         if args.review_session_id is not None:
             entry["review_session_id"] = args.review_session_id
         if args.test_session_id is not None:
@@ -775,6 +779,7 @@ def main() -> int:
     p_up.add_argument("--feature")
     p_up.add_argument("--status", choices=VALID_FEATURE_STATUSES)
     p_up.add_argument("--session-id")
+    p_up.add_argument("--design-session-id")
     p_up.add_argument("--review-session-id")
     p_up.add_argument("--test-session-id")
     p_up.add_argument("--design-approved", type=parse_bool)
